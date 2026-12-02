@@ -28,14 +28,19 @@ CREATE TABLE IF NOT EXISTS calls (
   attempts INTEGER NOT NULL DEFAULT 0,
   stage_log TEXT NOT NULL DEFAULT '[]',
   priority TEXT NOT NULL DEFAULT 'low',
+  risk_score REAL,
   dominant_emotion TEXT,
   negative_ratio REAL NOT NULL DEFAULT 0,
   moment_count INTEGER NOT NULL DEFAULT 0,
   escalation_count INTEGER NOT NULL DEFAULT 0,
   recovery_count INTEGER NOT NULL DEFAULT 0,
   disagreement_count INTEGER NOT NULL DEFAULT 0,
+  abstain_count INTEGER NOT NULL DEFAULT 0,
+  conflict_count INTEGER NOT NULL DEFAULT 0,
   avg_confidence REAL,
   review_status TEXT NOT NULL DEFAULT 'unreviewed',
+  op_status TEXT NOT NULL DEFAULT 'unassessed',
+  emo_status TEXT NOT NULL DEFAULT 'unassessed',
   overall_note TEXT NOT NULL DEFAULT '',
   reviewed_at TEXT,
   version INTEGER NOT NULL DEFAULT 1,
@@ -53,10 +58,20 @@ CREATE TABLE IF NOT EXISTS utterances (
   end REAL NOT NULL,
   orig_text TEXT,
   orig_speaker TEXT,
-  ac_emotion TEXT, ac_conf REAL,
-  lx_emotion TEXT, lx_conf REAL,
-  fu_emotion TEXT, fu_conf REAL,
+  ac_emotion TEXT, ac_conf REAL, ac_probs TEXT,
+  lx_emotion TEXT, lx_conf REAL, lx_probs TEXT,
+  fu_emotion TEXT, fu_conf REAL, fu_probs TEXT,
   agreement TEXT,
+  gate_beta REAL,
+  jsd_cross_modal REAL,
+  asr_conf REAL,
+  reliability_score REAL,
+  conformal_set TEXT,
+  decision TEXT,
+  abstain_reason TEXT,
+  conflict_alert INTEGER CHECK (conflict_alert IN (0, 1)),
+  metadata_status TEXT,
+  jsd_basis TEXT,
   review_decision TEXT,
   review_emotion TEXT,
   review_note TEXT NOT NULL DEFAULT '',
@@ -72,16 +87,73 @@ CREATE TABLE IF NOT EXISTS moment_reviews (
   PRIMARY KEY (call_id, moment_id)
 );
 
+CREATE TABLE IF NOT EXISTS audit_logs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  call_id TEXT NOT NULL REFERENCES calls(id) ON DELETE CASCADE,
+  utterance_id TEXT,
+  actor TEXT NOT NULL DEFAULT 'qa_reviewer',
+  action TEXT NOT NULL,
+  before_json TEXT,
+  after_json TEXT,
+  created_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_calls_date ON calls(call_date);
 CREATE INDEX IF NOT EXISTS idx_calls_priority ON calls(priority);
 CREATE INDEX IF NOT EXISTS idx_utt_call ON utterances(call_id, idx);
+CREATE INDEX IF NOT EXISTS idx_audit_call ON audit_logs(call_id, created_at);
 `
+
+function ensureColumns(db: DB, table: string, cols: Array<[string, string]>): void {
+  const existing = new Set(
+    (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map((r) => r.name),
+  )
+  for (const [name, ddl] of cols) {
+    if (!existing.has(name)) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${ddl}`)
+    }
+  }
+}
+
+function migrate(db: DB): void {
+  ensureColumns(db, 'calls', [
+    ['risk_score', 'REAL'],
+    ['abstain_count', 'INTEGER NOT NULL DEFAULT 0'],
+    ['conflict_count', 'INTEGER NOT NULL DEFAULT 0'],
+    ['op_status', "TEXT NOT NULL DEFAULT 'unassessed'"],
+    ['emo_status', "TEXT NOT NULL DEFAULT 'unassessed'"],
+  ])
+  ensureColumns(db, 'utterances', [
+    ['ac_probs', 'TEXT'],
+    ['lx_probs', 'TEXT'],
+    ['fu_probs', 'TEXT'],
+    ['gate_beta', 'REAL'],
+    ['jsd_cross_modal', 'REAL'],
+    ['asr_conf', 'REAL'],
+    ['reliability_score', 'REAL'],
+    ['conformal_set', 'TEXT'],
+    ['decision', 'TEXT'],
+    ['abstain_reason', 'TEXT'],
+    ['conflict_alert', 'INTEGER CHECK (conflict_alert IN (0, 1))'],
+    ['metadata_status', 'TEXT'],
+    ['jsd_basis', 'TEXT'],
+  ])
+}
 
 export function openDb(file: string): DB {
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true })
   const db = new Database(file)
   db.pragma('journal_mode = WAL')
   db.pragma('foreign_keys = ON')
-  db.exec(SCHEMA)
-  return db
+  try {
+    db.transaction(() => {
+      db.exec(SCHEMA)
+      migrate(db)
+      db.exec('CREATE INDEX IF NOT EXISTS idx_calls_risk ON calls(risk_score)')
+    })()
+    return db
+  } catch (error) {
+    db.close()
+    throw error
+  }
 }
