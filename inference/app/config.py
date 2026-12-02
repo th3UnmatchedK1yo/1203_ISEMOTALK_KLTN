@@ -1,14 +1,11 @@
-"""Runtime configuration, read from environment variables (and an optional inference/.env file).
-
-Every component defaults to MOCK. Nothing becomes "real" unless you ask for it explicitly.
-"""
+"""Runtime configuration from environment variables (and optional inference/.env)."""
 from __future__ import annotations
 
 import os
 from dataclasses import dataclass
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent  # .../inference
+ROOT = Path(__file__).resolve().parent.parent
 
 
 def _load_dotenv(path: Path) -> None:
@@ -31,20 +28,35 @@ def _env(name: str, default: str = "") -> str:
 
 @dataclass(frozen=True)
 class Settings:
-    # mock | real. "real" selects phowhisper + stereo + checkpoint unless a component is overridden.
     mode: str
-    asr: str  # mock | phowhisper
-    diarization: str  # mock | none | pyannote
-    ser: str  # mock | checkpoint
-    # Only audio under this directory may be read (the Express backend's upload folder).
+    asr: str
+    diarization: str
+    ser: str
     uploads_dir: Path
     asr_model: str
-    asr_device: str  # auto | cpu | cuda
-    ser_factory: str  # "package.module:function" supplied by the research code
-    ser_config: str  # JSON file passed to the factory (checkpoint paths, labels, ...)
+    asr_device: str
+    ser_factory: str
+    ser_config: str
     allow_unverified: bool
     hf_token: str
     sample_rate: int = 16000
+    api_key: str = ""
+    conflict_jsd_threshold: float = 0.25
+    lac_qhat: float = 0.78
+    allow_path_endpoints: bool = True
+    max_upload_bytes: int = 300 * 1024 * 1024
+    max_duration_sec: float = 3 * 60 * 60
+
+    def __post_init__(self) -> None:
+        import math
+        for name in ("conflict_jsd_threshold", "lac_qhat"):
+            value = getattr(self, name)
+            if not math.isfinite(value) or not 0.0 <= value <= 1.0:
+                raise ValueError(f"Invalid {name}: {value}")
+        if self.max_upload_bytes <= 0 or not math.isfinite(self.max_duration_sec) or self.max_duration_sec <= 0:
+            raise ValueError("Invalid upload/duration limit")
+        if not self.allow_path_endpoints and not self.api_key:
+            raise ValueError("Remote mode requires an API key")
 
     @staticmethod
     def load() -> "Settings":
@@ -55,7 +67,7 @@ class Settings:
             asr=_env("ASR", "phowhisper" if real else "mock").lower(),
             diarization=_env("DIARIZATION", "none" if real else "mock").lower(),
             ser=_env("SER", "checkpoint" if real else "mock").lower(),
-            uploads_dir=Path(_env("UPLOADS_DIR", str((ROOT.parent / "server" / "data" / "uploads"))))
+            uploads_dir=Path(_env("UPLOADS_DIR", str(ROOT.parent / "server" / "data" / "uploads")))
             .expanduser()
             .resolve(),
             asr_model=_env("ASR_MODEL", "vinai/PhoWhisper-small"),
@@ -64,4 +76,10 @@ class Settings:
             ser_config=_env("SER_CONFIG"),
             allow_unverified=_env("ALLOW_UNVERIFIED", "0") in ("1", "true", "yes"),
             hf_token=_env("HF_TOKEN") or os.environ.get("HF_TOKEN", ""),
+            api_key=_env("API_KEY") or os.environ.get("INFERENCE_API_KEY", ""),
+            conflict_jsd_threshold=float(_env("CONFLICT_JSD_THRESHOLD", "0.25")),
+            lac_qhat=float(_env("LAC_QHAT", "0.78")),  # mock only until calibrated bundle exists
+            allow_path_endpoints=_env("ALLOW_PATH_ENDPOINTS", "1").lower() in ("1", "true", "yes"),
+            max_upload_bytes=int(_env("MAX_UPLOAD_MB", "300")) * 1024 * 1024,
+            max_duration_sec=float(_env("MAX_DURATION_SEC", "10800")),
         )

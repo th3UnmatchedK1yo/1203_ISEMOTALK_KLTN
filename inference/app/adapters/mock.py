@@ -1,8 +1,4 @@
-"""MOCK adapters. They exist to exercise the whole product without any model.
-
-Everything they return is flagged as mock all the way to the UI. They are NOT a model of emotion:
-the "lexical" scores are keyword counts and the "acoustic" scores are pseudo-random.
-"""
+"""Deterministic mock adapters generating full RA-ALSER v2 Contract payloads for UI/API dev."""
 from __future__ import annotations
 
 import hashlib
@@ -14,15 +10,15 @@ import numpy as np
 from .base import EMOTIONS, AudioSlicer, Segment, SerItem, SerOutput, Status
 
 _SCRIPT = [
-    "Cảm ơn bạn đã gọi đến tổng đài, tôi có thể hỗ trợ gì cho bạn?",
-    "Tôi muốn hỏi về đơn hàng của tôi, đã quá hạn giao mà vẫn chưa nhận được.",
-    "Dạ, để tôi kiểm tra thông tin cho bạn ngay. Bạn vui lòng chờ một chút.",
-    "Tôi đã gọi mấy lần rồi mà vẫn không ai giải quyết, tôi rất bực mình.",
-    "Tôi rất xin lỗi vì sự bất tiện này, tôi sẽ ưu tiên xử lý ngay cho bạn.",
-    "Hy vọng lần này là thật, tôi đã chờ rất lâu rồi.",
-    "Đơn hàng sẽ được giao trong 24 giờ tới, tôi sẽ gửi mã theo dõi qua tin nhắn.",
-    "Được rồi, cảm ơn bạn đã hỗ trợ nhiệt tình.",
-    "Cảm ơn bạn đã kiên nhẫn, chúc bạn một ngày tốt lành!",
+    ("agent", "Cảm ơn bạn đã gọi đến tổng đài, tôi có thể hỗ trợ gì cho bạn hôm nay?", 0.94),
+    ("customer", "Tôi muốn hỏi về đơn hàng quá hạn 5 ngày rồi mà vẫn chưa thấy giao.", 0.89),
+    ("agent", "Dạ, để tôi kiểm tra mã đơn hàng giúp bạn ngay nhé.", 0.92),
+    ("customer", "Bên mình hỗ trợ nhanh quá ha, tôi gọi lần thứ ba rồi vẫn bắt chờ!", 0.81),
+    ("customer", "Thật sự tôi rất bực mình vì hẹn đi hẹn lại không giải quyết.", 0.86),
+    ("agent", "Tôi rất xin lỗi vì sự bất tiện này, tôi sẽ xử lý ưu tiên ngay cho bạn.", 0.91),
+    ("customer", "Ừ, thôi được rồi...", 0.48),
+    ("agent", "Đơn hàng sẽ giao trong 24 giờ tới, tôi gửi mã theo dõi qua tin nhắn nhé.", 0.93),
+    ("customer", "Cảm ơn bạn đã hỗ trợ nhiệt tình.", 0.90),
 ]
 
 
@@ -31,16 +27,17 @@ class MockAsr:
     mock = True
 
     def status(self) -> Status:
-        return Status("mock", True, True, "Bản ghi mẫu cố định — không nhận dạng giọng nói thật.")
+        return Status("mock", True, True, "Bản ghi mẫu cố định — không phải ASR thật.")
 
     def transcribe(self, wave: np.ndarray, sample_rate: int, duration: float) -> list[Segment]:
-        n = max(2, min(len(_SCRIPT), int(duration // 6)))
-        step = duration / n
-        return [
-            Segment(round(i * step, 2), round((i + 1) * step - 0.3, 2), _SCRIPT[i % len(_SCRIPT)],
-                    "agent" if i % 2 == 0 else "customer")
-            for i in range(n)
-        ]
+        n = max(3, min(len(_SCRIPT), int(duration // 5)))
+        indices = sorted(([0, 3, 6] + [i for i in range(len(_SCRIPT)) if i not in (0, 3, 6)])[:n])
+        step = duration / len(indices)
+        out: list[Segment] = []
+        for i, idx in enumerate(indices):
+            spk, txt, conf = _SCRIPT[idx]
+            out.append(Segment(i * step, min(duration, (i + 1) * step), txt, spk, conf))
+        return out
 
 
 class MockDiarizer:
@@ -48,31 +45,31 @@ class MockDiarizer:
     mock = True
 
     def status(self) -> Status:
-        return Status("mock", True, True, "Gán người nói xen kẽ — không phải kết quả thật.")
+        return Status("mock", True, True, "Gán người nói xen kẽ — không phải diarization thật.")
 
     def diarize(self, wave: np.ndarray, sample_rate: int, segments: list[Segment]) -> Optional[list[str]]:
         return ["agent" if i % 2 == 0 else "customer" for i in range(len(segments))]
 
 
 _KEYWORDS = {
-    "angry": ["bực", "tức", "giận", "không chấp nhận", "làm ăn kiểu gì", "lần nào cũng", "quá đáng", "khiếu nại", "vô trách nhiệm", "!"],
-    "sad": ["thất vọng", "buồn", "chán", "mệt mỏi", "chờ rất lâu", "không được quan tâm", "ước gì", "hy vọng"],
-    "happy": ["cảm ơn", "tuyệt", "hài lòng", "tốt quá", "chúc", "vui", "nhiệt tình"],
+    "angry": ["bực", "tức", "giận", "quá hạn", "lần thứ ba", "không giải quyết", "khiếu nại", "!"],
+    "sad": ["thất vọng", "buồn", "chán", "thôi được rồi", "mệt mỏi", "bắt chờ"],
+    "happy": ["cảm ơn", "tuyệt", "nhiệt tình", "nhanh quá ha", "tốt quá", "hài lòng"],
 }
 
 
 def _softmax(xs: list[float]) -> list[float]:
     m = max(xs)
-    es = [np.exp(x - m) for x in xs]
+    es = [float(np.exp(x - m)) for x in xs]
     s = sum(es)
-    return [float(e / s) for e in es]
+    return [e / s for e in es]
 
 
 def lexical_probs(text: str) -> list[float]:
     low = text.lower()
-    scores = [1.2, 0.0, 0.0, 0.0]  # neutral prior
+    scores = [1.1, 0.0, 0.0, 0.0]
     for emo, words in _KEYWORDS.items():
-        scores[EMOTIONS.index(emo)] += 1.6 * sum(w in low for w in words)
+        scores[EMOTIONS.index(emo)] += 1.5 * sum(w in low for w in words)
     return _softmax(scores)
 
 
@@ -81,23 +78,52 @@ class MockSer:
     mock = True
 
     def status(self) -> Status:
-        return Status("mock", True, True, "Điểm số mô phỏng (từ khóa + ngẫu nhiên có hạt giống) — KHÔNG phải mô hình cảm xúc thật.", verified=False)
+        return Status(
+            "mock",
+            True,
+            True,
+            "Mô phỏng RA-ALSER v2 Contract (từ khóa + hạt giống cố định) — KHÔNG phải mô hình thật.",
+            verified=False,
+        )
 
     def predict(self, items: list[SerItem], audio: AudioSlicer) -> list[SerOutput]:
-        out = []
+        out: list[SerOutput] = []
         for it in items:
-            lex = lexical_probs(it.text)
+            has_text = bool(it.text.strip())
+            lex = lexical_probs(it.text) if has_text else None
             seed = int(hashlib.sha1(f"{it.id}|{it.text}|{it.start:.2f}".encode()).hexdigest()[:8], 16)
             rnd = random.Random(seed)
-            lead = max(range(4), key=lex.__getitem__)
-            if rnd.random() < 0.78:  # mostly agrees with the text, like a plausible acoustic model
-                ac = [0.08 + rnd.random() * 0.1 for _ in range(4)]
-                ac[lead] += 0.55 + rnd.random() * 0.25
+            low = it.text.lower()
+
+            if "có thể hỗ trợ gì cho bạn hôm nay" in low:
+                ac = lex = [0.88, 0.04, 0.04, 0.04]
+                beta = 0.36
+            elif "nhanh quá ha" in low or "tốt quá ha" in low:
+                ac = [0.04, 0.02, 0.04, 0.90]
+                lex = [0.04, 0.90, 0.04, 0.02]
+                beta = 0.36
+            elif it.asr_conf is not None and it.asr_conf < 0.55:
+                ac = [0.42, 0.06, 0.44, 0.08]
+                lex = [0.48, 0.07, 0.36, 0.09]
+                beta = 0.22
+            elif lex is not None:
+                lead = max(range(4), key=lex.__getitem__)
+                if rnd.random() < 0.75:
+                    ac = [0.09 + rnd.random() * 0.08 for _ in range(4)]
+                    ac[lead] += 0.55 + rnd.random() * 0.20
+                    beta = 0.36
+                else:
+                    other = rnd.choice([i for i in range(4) if i != lead])
+                    ac = [0.10 + rnd.random() * 0.08 for _ in range(4)]
+                    ac[other] += 0.45 + rnd.random() * 0.25
+                    beta = 0.24
+                ac = [x / sum(ac) for x in ac]
             else:
-                other = rnd.choice([i for i in range(4) if i != lead])
-                ac = [0.1 + rnd.random() * 0.1 for _ in range(4)]
-                ac[other] += 0.5 + rnd.random() * 0.3
-            ac = [x / sum(ac) for x in ac]
-            fused = [0.5 * a + 0.5 * l for a, l in zip(ac, lex)]
-            out.append(SerOutput(fused=fused, acoustic=ac, lexical=lex))
+                ac = [0.62, 0.08, 0.15, 0.15]
+                beta = 0.0
+
+            fused = [(1.0 - beta) * a + beta * l for a, l in zip(ac, lex)] if lex is not None else list(ac)
+            s = sum(fused)
+            fused = [x / s for x in fused]
+            out.append(SerOutput(fused=fused, acoustic=ac, lexical=lex, extra={"gate_beta": beta}))
         return out

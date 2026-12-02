@@ -1,26 +1,9 @@
-"""Adapter for the project's TRAINED SER checkpoints.
-
-The research code (model classes, preprocessing, fusion) is not part of this repository, so this
-adapter does not guess an architecture. Instead it loads YOUR serving entry point:
-
-    ISEMO_SER_FACTORY=my_package.serving:build_model     # importable "module:function"
-    ISEMO_SER_CONFIG=C:/path/to/ser_config.json          # passed to the factory (checkpoint paths...)
-
-`build_model(config: dict)` must return an object with
-
-    predict(waveform: np.ndarray, text: str, speaker: str) -> dict
-        waveform : float32 mono, 16 kHz, the utterance only
-        returns  : {"fused": [p...], "acoustic": [p...] | None, "lexical": [p...] | None}
-                   probabilities ordered like config["labels"] (default: neutral, happy, sad, angry)
-
-Nothing is used for inference until it has been VERIFIED: run `python -m app.verify` once; it
-writes verification.json (next to the config) bound to the config file's SHA-256. If the config or
-checkpoints change, verification is invalidated. Set ISEMO_ALLOW_UNVERIFIED=1 to bypass for debugging.
-"""
+"""Adapter for verified RA-ALSER v2 trained checkpoints."""
 from __future__ import annotations
 
 import hashlib
 import importlib
+import inspect
 import json
 import sys
 import threading
@@ -42,18 +25,20 @@ def verification_path(config_path: Path) -> Path:
     return config_path.with_name("verification.json")
 
 
-def read_verification(config_path: Path) -> tuple[bool, str]:
+def read_verification(config_path: Path, factory: Optional[str] = None) -> tuple[bool, str]:
     vp = verification_path(config_path)
     if not vp.is_file():
         return False, "chưa có verification.json — chạy: python -m app.verify --manifest <tệp.jsonl>"
     try:
         v = json.loads(vp.read_text(encoding="utf-8"))
-    except json.JSONDecodeError:
+    except (OSError, json.JSONDecodeError):
         return False, "verification.json bị hỏng"
-    if not v.get("verified"):
-        return False, f"xác minh không đạt (macro-F1 {v.get('macroF1')})"
+    if not isinstance(v, dict) or v.get("verified") is not True:
+        return False, "xác minh không đạt"
     if v.get("configSha256") != sha256_file(config_path):
         return False, "cấu hình đã thay đổi sau lần xác minh — chạy lại python -m app.verify"
+    if factory is not None and v.get("factory") != factory:
+        return False, "factory không khớp lần xác minh"
     return True, f"đã xác minh (macro-F1 {v.get('macroF1')}, n={v.get('n')})"
 
 
@@ -66,10 +51,10 @@ class CheckpointSer:
         self.config_path = Path(config_path) if config_path else None
         self.allow_unverified = allow_unverified
         self._model = None
+        self._accepts_asr_conf = False
         self._labels: list[str] = list(EMOTIONS)
         self._lock = threading.Lock()
 
-    # -- status -------------------------------------------------------------
     def _problem(self) -> Optional[str]:
         if not self.factory or ":" not in self.factory:
             return 'Chưa cấu hình ISEMO_SER_FACTORY (dạng "module:function").'
@@ -81,13 +66,12 @@ class CheckpointSer:
         problem = self._problem()
         if problem:
             return Status(self.name, False, False, problem, verified=False)
-        ok, why = read_verification(self.config_path)
+        ok, why = read_verification(self.config_path, self.factory)
         if not ok and not self.allow_unverified:
             return Status(self.name, False, False, f"Checkpoint chưa được xác minh: {why}", verified=False)
         suffix = "" if ok else f" (BỎ QUA xác minh: {why})"
         return Status(self.name, True, False, f"{self.factory}{suffix}", verified=ok)
 
-    # -- loading ------------------------------------------------------------
     def _load(self):
         if self._model is not None:
             return self._model
@@ -99,15 +83,20 @@ class CheckpointSer:
             cfg = json.loads(self.config_path.read_text(encoding="utf-8"))
             cfg.setdefault("_config_dir", str(self.config_path.parent))
             if cfg["_config_dir"] not in sys.path:
-                sys.path.insert(0, cfg["_config_dir"])  # lets the factory live next to its config
+                sys.path.insert(0, cfg["_config_dir"])
             model = getattr(importlib.import_module(module_name), func_name)(cfg)
         except Exception as e:
             raise ModelNotReady(f"Không nạp được mô hình SER qua {self.factory}: {e}") from e
-        if not callable(getattr(model, "predict", None)):
+        pred_fn = getattr(model, "predict", None)
+        if not callable(pred_fn):
             raise ModelNotReady(f"{self.factory} phải trả về đối tượng có phương thức predict(waveform, text, speaker).")
+        sig = inspect.signature(pred_fn)
+        self._accepts_asr_conf = "asr_conf" in sig.parameters or any(
+            p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+        )
         labels = [str(x).lower() for x in cfg.get("labels", EMOTIONS)]
         if sorted(labels) != sorted(EMOTIONS):
-            raise ModelNotReady(f"labels trong cấu hình phải là hoán vị của {list(EMOTIONS)}, nhận được {labels}.")
+            raise ModelNotReady(f"labels phải là hoán vị của {list(EMOTIONS)}, nhận được {labels}.")
         self._labels = labels
         self._model = model
         return model
@@ -115,24 +104,51 @@ class CheckpointSer:
     def _canonical(self, probs) -> Optional[list[float]]:
         if probs is None:
             return None
+        if isinstance(probs, dict):
+            return [float(probs[e]) for e in EMOTIONS]
         vec = [float(x) for x in probs]
         if len(vec) != len(self._labels):
             raise ValueError(f"mô hình trả {len(vec)} xác suất, cần {len(self._labels)}")
         by_label = dict(zip(self._labels, vec))
         return [by_label[e] for e in EMOTIONS]
 
-    # -- inference ----------------------------------------------------------
+    @staticmethod
+    def _first(res, *keys):
+        for k in keys:
+            if k in res and res[k] is not None:
+                return res[k]
+        return None
+
     def predict(self, items: list[SerItem], audio: AudioSlicer) -> list[SerOutput]:
         with self._lock:
             model = self._load()
             outputs: list[SerOutput] = []
             for it in items:
                 try:
-                    res = model.predict(audio(it.start, it.end, it.speaker), it.text, it.speaker)
-                    fused = self._canonical(res["fused"])
+                    wave = audio(it.start, it.end, it.speaker)
+                    if self._accepts_asr_conf:
+                        res = model.predict(wave, it.text, it.speaker, asr_conf=it.asr_conf)
+                    else:
+                        res = model.predict(wave, it.text, it.speaker)
+                    fused = self._canonical(self._first(res, "fused", "probs_cal"))
                     if fused is None:
-                        raise KeyError("fused")
-                    outputs.append(SerOutput(fused=fused, acoustic=self._canonical(res.get("acoustic")), lexical=self._canonical(res.get("lexical"))))
+                        raise KeyError("fused / probs_cal")
+                    ac = self._canonical(self._first(res, "acoustic", "probs_audio"))
+                    lx = self._canonical(self._first(res, "lexical", "probs_text"))
+                    extra = {
+                        k: res[k]
+                        for k in (
+                            "gate_beta",
+                            "jsd_cross_modal",
+                            "asr_conf",
+                            "reliability_score",
+                            "conformal_set",
+                            "decision",
+                            "abstain_reason",
+                        )
+                        if k in res
+                    }
+                    outputs.append(SerOutput(fused=fused, acoustic=ac, lexical=lx, extra=extra))
                 except ModelNotReady:
                     raise
                 except Exception as e:
