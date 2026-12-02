@@ -8,19 +8,25 @@ import { Pipeline } from './pipeline'
 const config = loadConfig()
 fs.mkdirSync(config.uploadsDir, { recursive: true })
 const db = openDb(config.dbFile)
-const client = new HttpInferenceClient(config.inferenceUrl)
+const client = new HttpInferenceClient(config.inferenceUrl, config.inferenceApiKey)
 const pipeline = new Pipeline(db, config, client, (m, e) => console.error(`[pipeline] ${m}`, e ?? ''))
 pipeline.resume()
 
 const app = createApp({ db, config, client, pipeline })
-const server = app.listen(config.port, '127.0.0.1', () => {
-  console.log(`[api] http://127.0.0.1:${config.port}  db=${config.dbFile}  inference=${config.inferenceUrl}`)
+const server = app.listen(config.port, config.host, () => {
+  console.log(`[api] http://${config.host}:${config.port}  db=${config.dbFile}  inference=${config.inferenceUrl} (${config.inferenceTransport})`)
 })
 
+let shuttingDown = false
 const shutdown = () => {
+  if (shuttingDown) return
+  shuttingDown = true
   server.close(() => {
-    db.close()
-    process.exit(0)
+    // Do not close SQLite under an active asynchronous inference job.
+    void pipeline.onIdle().then(() => { db.close(); process.exitCode = 0 }).catch((error) => {
+      console.error('[shutdown]', error)
+      process.exitCode = 1
+    })
   })
 }
 process.on('SIGINT', shutdown)

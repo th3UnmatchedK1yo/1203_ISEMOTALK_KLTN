@@ -1,6 +1,19 @@
 import { stringify } from 'csv-stringify/sync'
 import type { DB } from './db'
-import { EMOTIONS, MOMENT_TYPES, type Emotion, type MomentType, detectMoments, finalEmotion } from './domain'
+import {
+  EMOTIONS,
+  EMO_STATUSES,
+  MOMENT_TYPES,
+  OP_STATUSES,
+  type EmoStatus,
+  type Emotion,
+  type MomentType,
+  type OpStatus,
+  detectMoments,
+  finalEmotion,
+  hasModalConflict,
+  isNegative,
+} from './domain'
 import * as repo from './repo'
 
 type Row = Record<string, any>
@@ -14,10 +27,15 @@ export interface AnalyticsFilter {
 function filteredCalls(db: DB, f: AnalyticsFilter): Row[] {
   const where: string[] = []
   const args: unknown[] = []
-  if (f.provenance) (where.push('provenance = ?'), args.push(f.provenance))
-  if (f.from) (where.push('call_date >= ?'), args.push(f.from))
-  if (f.to) (where.push('call_date <= ?'), args.push(`${f.to}T23:59:59.999Z`))
-  return db.prepare(`SELECT * FROM calls ${where.length ? 'WHERE ' + where.join(' AND ') : ''}`).all(...args) as Row[]
+  if (f.provenance) (where.push('c.provenance = ?'), args.push(f.provenance))
+  if (f.from) (where.push('date(c.call_date) >= date(?)'), args.push(f.from))
+  if (f.to) (where.push('date(c.call_date) <= date(?)'), args.push(f.to))
+  const sql = `
+    SELECT c.*,
+      (SELECT COUNT(*) FROM utterances u WHERE u.call_id = c.id AND u.decision = 'ABSTAIN' AND u.review_decision IS NULL) AS unreviewed_abstain_count,
+      (SELECT COUNT(*) FROM utterances u WHERE u.call_id = c.id AND u.fu_emotion IS NOT NULL AND u.orig_text IS NOT NULL AND u.orig_text != u.text AND u.review_decision IS NULL) AS unreviewed_edited_count
+    FROM calls c ${where.length ? 'WHERE ' + where.join(' AND ') : ''}`
+  return db.prepare(sql).all(...args) as Row[]
 }
 
 const zeroEmotions = (): Record<Emotion, number> => ({ neutral: 0, happy: 0, sad: 0, angry: 0 })
@@ -33,16 +51,31 @@ export function buildAnalytics(db: DB, f: AnalyticsFilter) {
   }
 
   const review = { unreviewed: 0, in_progress: 0, reviewed: 0 }
+  let inconsistentReviewed = 0
   const priority = { high: 0, medium: 0, low: 0 }
   const provenance = { mock: 0, real: 0, imported: 0, unknown: 0 }
+  const opStatusCounts = Object.fromEntries(OP_STATUSES.map((s) => [s, 0])) as Record<OpStatus, number>
+  const emoStatusCounts = Object.fromEntries(EMO_STATUSES.map((s) => [s, 0])) as Record<EmoStatus, number>
+  const matrixCounts = new Map<string, number>()
+
   for (const c of calls) provenance[(c.provenance as keyof typeof provenance) ?? 'unknown']++
   for (const c of ready) {
-    review[c.review_status as keyof typeof review]++
+    if (c.review_status === 'reviewed' && ((c.unreviewed_abstain_count ?? 0) > 0 || (c.unreviewed_edited_count ?? 0) > 0)) { review.in_progress++; inconsistentReviewed++ }
+    else review[c.review_status as keyof typeof review]++
     priority[c.priority as keyof typeof priority]++
+    const op = (c.op_status as OpStatus) ?? 'unassessed'
+    const em = (c.emo_status as EmoStatus) ?? 'unassessed'
+    if (op in opStatusCounts) opStatusCounts[op]++
+    if (em in emoStatusCounts) emoStatusCounts[em]++
+    const mk = `${op}|${em}`
+    matrixCounts.set(mk, (matrixCounts.get(mk) ?? 0) + 1)
   }
 
-  const customerEmotion = zeroEmotions()
-  const quality = { reviewed: 0, confirmed: 0, corrected: 0 }
+  // Distinct tracking: original model predictions vs final human-resolved verdicts
+  const modelCustomerEmotion = zeroEmotions()
+  const customerEmotion = zeroEmotions() // accepted model or reviewed final label, not ground truth
+  const humanCustomerEmotion = zeroEmotions()
+  const quality = { reviewed: 0, confirmed: 0, corrected: 0, labelMatches: 0, comparableReviewed: 0, editedInputReviews: 0 }
   const byPredicted: Record<Emotion, { confirmed: number; corrected: number }> = {
     neutral: { confirmed: 0, corrected: 0 },
     happy: { confirmed: 0, corrected: 0 },
@@ -52,37 +85,99 @@ export function buildAnalytics(db: DB, f: AnalyticsFilter) {
   const corrections = new Map<string, number>()
   const momentsByType = Object.fromEntries(MOMENT_TYPES.map((t) => [t, 0])) as Record<MomentType, number>
   const relevance = { relevant: 0, notRelevant: 0, undecided: 0 }
+
   let withBoth = 0
   let conflicts = 0
+  let conflictAssessed = 0
+  let jsdAssessed = 0
+  let jsdConflicts = 0
+  let legacyAssessed = 0
+  let legacyConflicts = 0
   let totalUtterances = 0
   let totalSeconds = 0
+  let usableCustomerUtterances = 0
+  const selective = {
+    totalPredicted: 0,
+    decisionKnown: 0,
+    decisionUnknown: 0,
+    autoAccept: 0,
+    abstain: 0,
+    emptyConformal: 0,
+    resolvedAbstain: 0,
+    unreviewedAbstain: 0,
+    unreviewedEdited: 0,
+  }
 
-  const getUtts = db.prepare('SELECT * FROM utterances WHERE call_id = ? ORDER BY idx')
+  const getUtts = db.prepare('SELECT * FROM utterances WHERE call_id = ? ORDER BY idx ASC')
   const getMomentReviews = db.prepare('SELECT moment_id, relevance FROM moment_reviews WHERE call_id = ?')
+
   for (const c of ready) {
     totalSeconds += c.duration ?? 0
     const utts = (getUtts.all(c.id) as Row[]).map(repo.mapUtterance)
     totalUtterances += utts.length
     for (const u of utts) {
+      const isAbstain = u.decision === 'ABSTAIN'
+      const isUnreviewedEdited = u.textEdited && !u.review.decision
+      if (isUnreviewedEdited) selective.unreviewedEdited++
+
+      // Original model metrics: never count ABSTAIN as a concluded model emotion
+      if ((u.originalSpeaker ?? u.speaker) === 'customer' && u.fused && !isAbstain) {
+        modelCustomerEmotion[u.fused.emotion]++
+      }
+
+      // Final verdict metrics: never count unreviewed ABSTAIN or unreviewed edited transcript
       const fe = finalEmotion(u)
-      if (u.speaker === 'customer' && fe) customerEmotion[fe]++
+      if (u.speaker === 'customer' && fe && !(isAbstain && !u.review.decision) && !isUnreviewedEdited) {
+        customerEmotion[fe]++
+        usableCustomerUtterances++
+        if (u.review.decision) humanCustomerEmotion[fe]++
+      }
+
+      if (u.fused) {
+        selective.totalPredicted++
+        if (u.decision === 'AUTO_ACCEPT' || isAbstain) selective.decisionKnown++
+        else selective.decisionUnknown++
+        if (isAbstain) {
+          selective.abstain++
+          if (Array.isArray(u.conformalSet) && u.conformalSet.length === 0) selective.emptyConformal++
+          if (u.review.decision) selective.resolvedAbstain++
+          else selective.unreviewedAbstain++
+        } else if (u.decision === 'AUTO_ACCEPT') {
+          selective.autoAccept++
+        }
+      }
+
       if (u.acoustic && u.lexical) {
         withBoth++
-        if (u.agreement === 'conflict') conflicts++
+        const v2 = u.metadataStatus != null || u.decision != null || u.jsdBasis != null || u.gateBeta != null ||
+          u.conformalSet != null || u.reliabilityScore != null || !!(u.acoustic.probs || u.lexical.probs || u.fused?.probs)
+        const hasJsd = u.jsdCrossModal != null
+        const assessed = u.conflictAlert != null || hasJsd || !v2
+        const isConf = hasModalConflict(u)
+        if (assessed) conflictAssessed++
+        if (isConf) conflicts++
+        if (hasJsd) { jsdAssessed++; if (u.jsdCrossModal! >= 0.25) jsdConflicts++ }
+        else if (!v2 && u.conflictAlert == null) { legacyAssessed++; if (isConf) legacyConflicts++ }
       }
+
       if (u.review.decision && u.fused) {
         quality.reviewed++
+        if (u.textEdited) quality.editedInputReviews++
+        else if (fe) { quality.comparableReviewed++; if (fe === u.fused.emotion) quality.labelMatches++ }
         if (u.review.decision === 'confirmed') {
           quality.confirmed++
           byPredicted[u.fused.emotion].confirmed++
         } else if (u.review.emotion) {
           quality.corrected++
           byPredicted[u.fused.emotion].corrected++
-          const k = `${u.fused.emotion}>${u.review.emotion}`
-          corrections.set(k, (corrections.get(k) ?? 0) + 1)
+          if (u.fused.emotion !== u.review.emotion) {
+            const k = `${u.fused.emotion}>${u.review.emotion}`
+            corrections.set(k, (corrections.get(k) ?? 0) + 1)
+          }
         }
       }
     }
+
     const rv = new Map((getMomentReviews.all(c.id) as Row[]).map((m) => [m.moment_id as string, m.relevance as number | null]))
     for (const m of detectMoments(utts)) {
       momentsByType[m.type]++
@@ -93,17 +188,17 @@ export function buildAnalytics(db: DB, f: AnalyticsFilter) {
     }
   }
 
-  // Calls per day for the last 14 days (by call date)
   const days: { date: string; calls: number; highPriority: number }[] = []
-  const today = new Date()
+  const anchor = f.to ? new Date(`${f.to.slice(0, 10)}T00:00:00Z`) : new Date()
+  const today = Number.isFinite(anchor.getTime()) ? anchor : new Date()
   for (let i = 13; i >= 0; i--) {
-    const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - i)
-    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    const d = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - i))
+    const key = Number.isFinite(d.getTime()) ? d.toISOString().slice(0, 10) : ''
     days.push({ date: key, calls: 0, highPriority: 0 })
   }
   for (const c of ready) {
     const d = new Date(c.call_date)
-    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    const key = Number.isFinite(d.getTime()) ? d.toISOString().slice(0, 10) : ''
     const slot = days.find((x) => x.date === key)
     if (slot) {
       slot.calls++
@@ -111,34 +206,84 @@ export function buildAnalytics(db: DB, f: AnalyticsFilter) {
     }
   }
 
-  const attention = ready
-    .filter((c) => c.priority === 'high' && c.review_status !== 'reviewed')
-    .sort((a, b) => b.negative_ratio - a.negative_ratio)
-    .slice(0, 8)
-    .map((c) => ({
+  // Matches repo.ts: unreviewed ABSTAIN or unreviewed edited transcript ALWAYS surfaces,
+  // even if a legacy client previously marked the call reviewed.
+  const attentionRows = ready
+    .filter(
+      (c) =>
+        (c.unreviewed_abstain_count ?? 0) > 0 ||
+        (c.unreviewed_edited_count ?? 0) > 0 ||
+        (c.priority === 'high' && c.review_status !== 'reviewed'),
+    )
+    .sort(
+      (a, b) =>
+        (b.unreviewed_abstain_count ?? 0) - (a.unreviewed_abstain_count ?? 0) ||
+        (b.risk_score ?? -1) - (a.risk_score ?? -1) ||
+        (b.unreviewed_edited_count ?? 0) - (a.unreviewed_edited_count ?? 0) ||
+        b.negative_ratio - a.negative_ratio || String(a.id).localeCompare(String(b.id)),
+    )
+
+  const attention = attentionRows.slice(0, 8).map((c) => ({
       id: c.id,
       title: c.title,
       agentName: c.agent_name,
       callDate: c.call_date,
-      negativeRatio: c.negative_ratio,
+      priority: c.priority,
+      riskScore: c.risk_score ?? null,
+      dominantEmotion: c.dominant_emotion ?? null,
+      negativeRatio: c.dominant_emotion == null ? null : c.negative_ratio,
       momentCount: c.moment_count,
+      abstainCount: c.abstain_count ?? 0,
+      unreviewedAbstainCount: c.unreviewed_abstain_count ?? 0,
+      unreviewedEditedCount: c.unreviewed_edited_count ?? 0,
+      conflictCount: c.conflict_count ?? 0,
       provenance: c.provenance,
     }))
 
+  const opVsEmoMatrix: Array<{ opStatus: OpStatus; emoStatus: EmoStatus; count: number }> = []
+  for (const op of OP_STATUSES) {
+    for (const em of EMO_STATUSES) {
+      const count = matrixCounts.get(`${op}|${em}`) ?? 0
+      if (count > 0) opVsEmoMatrix.push({ opStatus: op, emoStatus: em, count })
+    }
+  }
+
+  // Audit summary uses the same call filter. Do not attach raw transcript edits to dashboard DTO.
+  const logWhere: string[] = []
+  const logArgs: unknown[] = []
+  if (f.provenance) { logWhere.push('c.provenance = ?'); logArgs.push(f.provenance) }
+  if (f.from) { logWhere.push('date(c.call_date) >= date(?)'); logArgs.push(f.from) }
+  if (f.to) { logWhere.push('date(c.call_date) <= date(?)'); logArgs.push(f.to) }
+  const recentAuditLogs = (db.prepare(`SELECT a.id, a.call_id, a.utterance_id, a.actor, a.action, a.created_at,
+    NULL AS before_json, NULL AS after_json FROM audit_logs a JOIN calls c ON c.id = a.call_id
+    ${logWhere.length ? 'WHERE ' + logWhere.join(' AND ') : ''} ORDER BY a.id DESC LIMIT 20`).all(...logArgs) as Row[]).map(repo.mapAuditLog)
+  const customerTotal = Object.values(customerEmotion).reduce((n, v) => n + v, 0)
+  const finalCustomerNegativeRatio = customerTotal ? Object.entries(customerEmotion).reduce((n, [e, v]) => n + (isNegative(e as Emotion) ? v : 0), 0) / customerTotal : null
   return {
     filter: f,
     totals: { calls: calls.length, utterances: totalUtterances, durationSeconds: totalSeconds },
     status: statusCounts,
     provenance,
-    review: {
-      ...review,
-      completionRate: ready.length ? review.reviewed / ready.length : 0,
-    },
+    inconsistentReviewed,
+    review: { ...review, completionRate: ready.length ? review.reviewed / ready.length : 0 },
     priority,
+    modelCustomerEmotion,
     customerEmotion,
+    humanCustomerEmotion,
+    finalCustomerNegativeRatio,
+    usableCustomerUtterances,
+    selective: {
+      ...selective,
+      abstainRate: selective.decisionKnown ? selective.abstain / selective.decisionKnown : null,
+      autoAcceptRate: selective.decisionKnown ? selective.autoAccept / selective.decisionKnown : null,
+    },
+    assessments: { opStatus: opStatusCounts, emoStatus: emoStatusCounts, opVsEmoMatrix },
     modelQuality: {
       ...quality,
+      // Backward-compatible workflow metric, NOT an accuracy estimate.
       agreementRate: quality.reviewed ? quality.confirmed / quality.reviewed : null,
+      confirmationRate: quality.reviewed ? quality.confirmed / quality.reviewed : null,
+      labelMatchRate: quality.comparableReviewed ? quality.labelMatches / quality.comparableReviewed : null,
       byPredicted: EMOTIONS.map((e) => ({ emotion: e, ...byPredicted[e] })),
       topCorrections: [...corrections.entries()]
         .map(([k, count]) => ({ from: k.split('>')[0] as Emotion, to: k.split('>')[1] as Emotion, count }))
@@ -146,27 +291,29 @@ export function buildAnalytics(db: DB, f: AnalyticsFilter) {
         .slice(0, 5),
     },
     moments: { byType: momentsByType, relevance },
-    modality: { utterancesWithBoth: withBoth, conflicts, conflictRate: withBoth ? conflicts / withBoth : null },
+    modality: { utterancesWithBoth: withBoth, conflicts, assessed: conflictAssessed, unknown: withBoth - conflictAssessed, conflictRate: conflictAssessed ? conflicts / conflictAssessed : null, jsdAssessed, jsdConflicts, jsdConflictRate: jsdAssessed ? jsdConflicts / jsdAssessed : null, legacyAssessed, legacyConflicts },
     daily: days,
     attention,
+    attentionTotal: attentionRows.length,
+    recentAuditLogs,
   }
 }
 
-// ---------------------------------------------------------------------------
-// CSV export
-// ---------------------------------------------------------------------------
-
-/** Neutralise spreadsheet formula injection in free-text cells. */
-const safe = (v: string): string => (/^[=+\-@\t\r]/.test(v) ? `'${v}` : v)
-const BOM = '\uFEFF' // makes Excel read Vietnamese diacritics correctly
+const safe = (v: string): string => (/^(?:\s*[=+\-@]|[\t\r\n])/.test(v) ? `'${v}` : v)
+const BOM = '\uFEFF'
 const pct = (v: number | null | undefined): string => (v == null ? '' : (v * 100).toFixed(1))
+const num = (v: number | null | undefined): string => (v == null ? '' : String(v))
+const conf = (v: number | null | undefined): string => v == null ? '' : String(v)
 
 const REVIEW_COLUMNS = [
   'call_id', 'title', 'agent', 'customer', 'call_date', 'provenance', 'review_status',
-  'utterance_id', 'start', 'end', 'speaker', 'text',
+  'utterance_id', 'start', 'end', 'speaker', 'text', 'original_text', 'original_speaker',
   'acoustic_emotion', 'acoustic_confidence', 'lexical_emotion', 'lexical_confidence',
   'fused_emotion', 'fused_confidence', 'agreement',
   'reviewer_decision', 'final_emotion', 'reviewer_note', 'flagged', 'text_edited', 'speaker_edited',
+  'gate_beta', 'jsd_cross_modal', 'jsd_basis', 'asr_conf', 'reliability_score',
+  'conformal_set', 'decision', 'abstain_reason', 'conflict_alert', 'metadata_status',
+  'op_status', 'emo_status', 'acoustic_probs', 'lexical_probs', 'fused_probs',
 ]
 
 export function exportReviewsCsv(db: DB, ids?: string[], provenance?: string): string {
@@ -176,17 +323,74 @@ export function exportReviewsCsv(db: DB, ids?: string[], provenance?: string): s
   const out: (string | number)[][] = [REVIEW_COLUMNS]
   for (const c of rows) {
     for (const u of repo.getUtterances(db, c.id)) {
+      const origText = u.originalText ?? ''
       out.push([
-        c.id, safe(c.title), safe(c.agent_name), safe(c.customer_name), c.call_date, c.provenance ?? '', c.review_status,
-        u.id, u.start.toFixed(2), u.end.toFixed(2), u.speaker, safe(u.text),
-        u.acoustic?.emotion ?? '', pct(u.acoustic?.confidence), u.lexical?.emotion ?? '', pct(u.lexical?.confidence),
-        u.fused?.emotion ?? '', pct(u.fused?.confidence), u.agreement ?? '',
+        safe(c.id), safe(c.title), safe(c.agent_name), safe(c.customer_name), safe(c.call_date), c.provenance ?? '', c.review_status,
+        safe(u.id), u.start, u.end, u.speaker, safe(u.text), safe(origText), u.originalSpeaker ?? '',
+        u.acoustic?.emotion ?? '', conf(u.acoustic?.confidence), u.lexical?.emotion ?? '', conf(u.lexical?.confidence),
+        u.fused?.emotion ?? '', conf(u.fused?.confidence), u.agreement ?? '',
         u.review.decision ?? '', finalEmotion(u) ?? '', safe(u.review.note), u.flagged ? 1 : 0,
         u.textEdited ? 1 : 0, u.speakerEdited ? 1 : 0,
+        num(u.gateBeta), num(u.jsdCrossModal), safe(u.jsdBasis ?? ''),
+        num(u.asrConf), num(u.reliabilityScore),
+        u.conformalSet != null ? JSON.stringify(u.conformalSet) : '',
+        u.decision ?? '', safe(u.abstainReason ?? ''),
+        u.conflictAlert == null ? '' : u.conflictAlert ? 1 : 0,
+        u.metadataStatus ?? '',
+        c.op_status ?? 'unassessed', c.emo_status ?? 'unassessed',
+        u.acoustic?.probs ? JSON.stringify(u.acoustic.probs) : '', u.lexical?.probs ? JSON.stringify(u.lexical.probs) : '', u.fused?.probs ? JSON.stringify(u.fused.probs) : '',
       ])
     }
   }
   return BOM + stringify(out)
+}
+
+export function exportFeedbackJsonl(db: DB, provenance?: string): string {
+  let rows = db.prepare("SELECT * FROM calls WHERE status = 'ready' AND id NOT GLOB 'DEMO-[0-9][0-9][0-9][0-9]' ORDER BY call_date, id").all() as Row[]
+  if (provenance) rows = rows.filter((r) => r.provenance === provenance)
+  const lines: string[] = []
+  for (const c of rows) {
+    for (const u of repo.getUtterances(db, c.id)) {
+      if (!u.review.decision) continue
+      const humanEmotion = finalEmotion(u)
+      if (humanEmotion == null) continue
+      lines.push(
+        JSON.stringify({
+          call_id: c.id,
+          utterance_id: u.id,
+          provenance: c.provenance ?? null,
+          speaker: u.speaker,
+          original_speaker: u.originalSpeaker ?? null,
+          annotation_type: 'reviewer_feedback',
+          start: u.start,
+          end: u.end,
+          original_text: u.originalText ?? null,
+          current_text: u.text,
+          text_edited: u.textEdited,
+          probs_cal: u.fused?.probs ?? null,
+          probs_audio: u.acoustic?.probs ?? null,
+          probs_text: u.lexical?.probs ?? null,
+          model_emotion: u.fused?.emotion ?? null,
+          gate_beta: u.gateBeta ?? null,
+          jsd_cross_modal: u.jsdCrossModal ?? null,
+          jsd_basis: u.jsdBasis ?? null,
+          asr_conf: u.asrConf ?? null,
+          reliability_score: u.reliabilityScore ?? null,
+          conformal_set: u.conformalSet ?? null,
+          model_decision: u.decision ?? null,
+          abstain_reason: u.abstainReason ?? null,
+          conflict_alert: u.conflictAlert ?? null,
+          metadata_status: u.metadataStatus ?? null,
+          human_decision: u.review.decision,
+          human_emotion: humanEmotion,
+          reviewer_note: u.review.note,
+          op_status: c.op_status ?? 'unassessed',
+          emo_status: c.emo_status ?? 'unassessed',
+        }),
+      )
+    }
+  }
+  return lines.join('\n') + (lines.length ? '\n' : '')
 }
 
 export function exportAnalyticsCsv(db: DB, f: AnalyticsFilter): string {
@@ -200,11 +404,25 @@ export function exportAnalyticsCsv(db: DB, f: AnalyticsFilter): string {
   for (const [k, v] of Object.entries(a.provenance)) add('nguon_ket_qua', k, v)
   for (const [k, v] of Object.entries(a.review)) add('xem_xet', k, k === 'completionRate' ? pct(v as number) : (v as number))
   for (const [k, v] of Object.entries(a.priority)) add('uu_tien', k, v)
+  for (const [k, v] of Object.entries(a.modelCustomerEmotion)) add('cam_xuc_khach_hang_mo_hinh_goc', k, v)
   for (const [k, v] of Object.entries(a.customerEmotion)) add('cam_xuc_khach_hang_sau_xem_xet', k, v)
+  add('chon_loc_conformal', 'decision_known', a.selective.decisionKnown)
+  add('chon_loc_conformal', 'decision_unknown', a.selective.decisionUnknown)
+  add('chon_loc_conformal', 'auto_accept', a.selective.autoAccept)
+  add('chon_loc_conformal', 'abstain', a.selective.abstain)
+  add('chon_loc_conformal', 'ty_le_abstain_pct', pct(a.selective.abstainRate))
+  add('chon_loc_conformal', 'empty_conformal', a.selective.emptyConformal)
+  add('chon_loc_conformal', 'unreviewed_abstain', a.selective.unreviewedAbstain)
+  add('chon_loc_conformal', 'unreviewed_edited', a.selective.unreviewedEdited)
+  for (const [k, v] of Object.entries(a.assessments.opStatus)) add('danh_gia_quy_trinh_op', k, v)
+  for (const [k, v] of Object.entries(a.assessments.emoStatus)) add('danh_gia_cam_xuc_emo', k, v)
   add('chat_luong_mo_hinh', 'cau_da_xem_xet', a.modelQuality.reviewed)
   add('chat_luong_mo_hinh', 'xac_nhan', a.modelQuality.confirmed)
   add('chat_luong_mo_hinh', 'sua', a.modelQuality.corrected)
   add('chat_luong_mo_hinh', 'ty_le_dong_thuan_pct', pct(a.modelQuality.agreementRate))
+  add('chat_luong_mo_hinh', 'ty_le_trung_nhan_qa_pct', pct(a.modelQuality.labelMatchRate))
+  add('chat_luong_mo_hinh', 'so_cau_so_sanh_nhan', a.modelQuality.comparableReviewed)
+  add('chat_luong_mo_hinh', 'so_cau_sua_transcript', a.modelQuality.editedInputReviews)
   for (const e of a.modelQuality.byPredicted) {
     add('dong_thuan_theo_cam_xuc_du_doan', `${e.emotion}_xac_nhan`, e.confirmed)
     add('dong_thuan_theo_cam_xuc_du_doan', `${e.emotion}_sua`, e.corrected)
@@ -214,5 +432,24 @@ export function exportAnalyticsCsv(db: DB, f: AnalyticsFilter): string {
   add('bat_dong_am_thanh_van_ban', 'cau_co_ca_hai', a.modality.utterancesWithBoth)
   add('bat_dong_am_thanh_van_ban', 'xung_dot', a.modality.conflicts)
   add('bat_dong_am_thanh_van_ban', 'ty_le_pct', pct(a.modality.conflictRate))
+  add('bat_dong_am_thanh_van_ban', 'jsd_assessed', a.modality.jsdAssessed)
+  add('bat_dong_am_thanh_van_ban', 'jsd_conflict_rate_pct', pct(a.modality.jsdConflictRate))
   return BOM + stringify(rows)
+}
+
+/** Canonical evidence export. Imported copies require a fresh review and are not trusted model runs. */
+export function exportCallEvidenceJson(c: repo.CallDetail) {
+  return {
+    schemaVersion: 'isemotalk-evidence-v2',
+    call: { title: c.title, agentName: c.agentName, customerName: c.customerName, callDate: c.callDate, provenance: c.provenance },
+    utterances: c.utterances.map(u => ({
+      speaker: u.speaker, originalSpeaker: u.originalSpeaker ?? null,
+      start: u.start, end: u.end, text: u.text, originalText: u.originalText ?? null,
+      acoustic: u.acoustic, lexical: u.lexical, fused: u.fused,
+      gateBeta: u.gateBeta ?? null, jsdCrossModal: u.jsdCrossModal ?? null, jsdBasis: u.jsdBasis ?? null,
+      asrConf: u.asrConf ?? null, reliabilityScore: u.reliabilityScore ?? null, conformalSet: u.conformalSet ?? null,
+      decision: u.decision ?? null, abstainReason: u.abstainReason ?? null, conflictAlert: u.conflictAlert ?? null,
+      metadataStatus: u.metadataStatus ?? null,
+    })),
+  }
 }

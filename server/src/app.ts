@@ -1,4 +1,5 @@
 import cors from 'cors'
+import { randomUUID } from 'node:crypto'
 import express, { type NextFunction, type Request, type Response } from 'express'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -10,9 +11,16 @@ import type { StageEntry } from './domain'
 import { ImportError, parseUtteranceFile } from './importers'
 import { InferenceError, type InferenceClient } from './inference/client'
 import { Pipeline, planStages } from './pipeline'
+import { resolveStoredAudio, removeCallAudioDirectory } from './storage'
 import * as repo from './repo'
-import { buildAnalytics, exportAnalyticsCsv, exportReviewsCsv } from './reports'
-import { HttpError, ReviewBody, applyReview } from './review'
+import {
+  buildAnalytics,
+  exportAnalyticsCsv,
+  exportCallEvidenceJson,
+  exportFeedbackJsonl,
+  exportReviewsCsv,
+} from './reports'
+import { HttpError, ReviewBody, SwapSpeakersBody, applyReview, swapCallSpeakers } from './review'
 
 const AUDIO_EXT: Record<string, string> = { '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4' }
 const DATA_EXT = new Set(['.json', '.csv'])
@@ -46,15 +54,23 @@ export function createApp({ db, config, client, pipeline }: AppDeps) {
   const tmpDir = path.join(config.uploadsDir, '.tmp')
   fs.mkdirSync(tmpDir, { recursive: true })
 
-  app.use(cors())
+  const corsOrigin =
+    config.corsOrigin === '*'
+      ? true
+      : config.corsOrigin
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean)
+  app.use(cors({ origin: corsOrigin }))
   app.use(express.json({ limit: '5mb' }))
 
   const upload = multer({
     storage: multer.diskStorage({
       destination: tmpDir,
-      filename: (_req, file, cb) => cb(null, `${Date.now()}-${Math.random().toString(36).slice(2, 8)}${path.extname(file.originalname).toLowerCase()}`),
+      filename: (_req, file, cb) =>
+        cb(null, `${randomUUID()}${path.extname(file.originalname).toLowerCase()}`),
     }),
-    limits: { fileSize: config.maxUploadBytes, files: 2 },
+    limits: { fileSize: config.maxUploadBytes, files: 2, fields: 10, parts: 12, fieldSize: 16 * 1024 },
     fileFilter: (_req, file, cb) => {
       const ext = path.extname(file.originalname).toLowerCase()
       const ok = file.fieldname === 'audio' ? ext in AUDIO_EXT : DATA_EXT.has(ext)
@@ -62,24 +78,36 @@ export function createApp({ db, config, client, pipeline }: AppDeps) {
       cb(new HttpError(400, file.fieldname === 'audio' ? 'Chỉ hỗ trợ âm thanh WAV, MP3 hoặc M4A.' : 'Chỉ hỗ trợ tệp .json hoặc .csv.'))
     },
   })
-  const fields = upload.fields([
-    { name: 'audio', maxCount: 1 },
-    { name: 'transcript', maxCount: 1 },
-    { name: 'results', maxCount: 1 },
-  ])
-
+  const uploadFields = upload.fields([{ name: 'audio', maxCount: 1 }, { name: 'transcript', maxCount: 1 }])
+  const importFields = upload.fields([{ name: 'audio', maxCount: 1 }, { name: 'results', maxCount: 1 }])
   const filesOf = (req: Request) => (req.files ?? {}) as Record<string, Express.Multer.File[]>
-  const cleanup = (req: Request) => Object.values(filesOf(req)).flat().forEach((f) => fs.rmSync(f.path, { force: true }))
+  const cleanupTmp = (req: Request) => {
+    for (const f of Object.values(filesOf(req)).flat()) {
+      try { fs.rmSync(f.path, { force: true }) } catch (e) { console.error('[upload cleanup]', e) }
+    }
+  }
+  const readData = (file: Express.Multer.File) => {
+    if (file.size > 16 * 1024 * 1024) throw new HttpError(413, 'Tệp transcript/kết quả tối đa 16 MB.')
+    return fs.readFileSync(file.path)
+  }
 
   function storeAudio(callId: string, file: Express.Multer.File) {
     const ext = path.extname(file.originalname).toLowerCase()
     const rel = path.join(callId, `audio${ext}`)
-    fs.mkdirSync(path.join(config.uploadsDir, callId), { recursive: true })
-    fs.renameSync(file.path, path.join(config.uploadsDir, rel))
+    const callDir = path.join(config.uploadsDir, callId)
+    // Do not overwrite an orphan directory from an earlier crash or a different call.
+    try { fs.mkdirSync(callDir) } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'EEXIST') throw new HttpError(409, 'Thư mục audio đã tồn tại. Cần kiểm tra dữ liệu lưu trữ trước khi thử lại.')
+      throw e
+    }
+    try { fs.renameSync(file.path, path.join(config.uploadsDir, rel)) } catch (e) {
+      removeCallAudioDirectory(config.uploadsDir, callId, rel)
+      throw e
+    }
     return { rel, mime: AUDIO_EXT[ext], name: file.originalname }
   }
 
-  // ---- System ------------------------------------------------------------
+  // ---- System & Inference Readiness/Warmup -------------------------------
   app.get('/api/system/status', async (_req, res) => {
     try {
       res.json({ api: 'ok', inference: { reachable: true, ...(await client.health()) } })
@@ -88,7 +116,16 @@ export function createApp({ db, config, client, pipeline }: AppDeps) {
     }
   })
 
-  // ---- Calls: list / detail ---------------------------------------------
+  app.get('/api/inference/warmup', async (_req, res) => {
+    try {
+      const info = client.warmup ? await client.warmup() : await client.health()
+      res.json({ reachable: true, ...info })
+    } catch (e) {
+      res.status(503).json({ reachable: false, error: (e as Error).message })
+    }
+  })
+
+  // ---- Calls: list / detail / audit logs ---------------------------------
   app.get('/api/calls', (req, res) => {
     const q = req.query
     res.json(
@@ -99,7 +136,11 @@ export function createApp({ db, config, client, pipeline }: AppDeps) {
         status: str(q.status),
         provenance: str(q.provenance),
         source: str(q.source),
+        opStatus: str(q.opStatus),
+        emoStatus: str(q.emoStatus),
         attention: q.attention === '1',
+        abstain: q.abstain === '1',
+        conflict: q.conflict === '1',
         sort: str(q.sort),
         dir: q.dir === 'asc' ? 'asc' : 'desc',
         page: Number(q.page) || 1,
@@ -114,95 +155,136 @@ export function createApp({ db, config, client, pipeline }: AppDeps) {
     res.json(call)
   })
 
-  // ---- Calls: create ------------------------------------------------------
-  app.post('/api/calls/upload', fields, (req, res) => {
+  app.get('/api/calls/:id/audit-logs', (req, res) => {
+    if (!repo.getCallRow(db, req.params.id)) throw new HttpError(404, 'Không tìm thấy cuộc gọi.')
+    res.json({ items: repo.listAuditLogs(db, req.params.id, Number(req.query.limit) || 50) })
+  })
+
+  app.get('/api/audit-logs', (req, res) => {
+    res.json({ items: repo.listAuditLogs(db, undefined, Number(req.query.limit) || 50) })
+  })
+
+  // ---- Calls: upload & import (atomic DB transaction + disk cleanup) -----
+  app.post('/api/calls/upload', uploadFields, (req, res) => {
+    let stored: { id: string; rel: string } | null = null
+    let committed = false
     try {
       const f = filesOf(req)
       const audio = f.audio?.[0]
       if (!audio) throw new HttpError(400, 'Cần chọn tệp ghi âm (WAV, MP3 hoặc M4A).')
       const meta = MetaFields.parse(req.body)
+      const callDate = parseCallDate(meta.callDate)
       const transcript = f.transcript?.[0]
-      const parsed = transcript ? parseUtteranceFile(fs.readFileSync(transcript.path), transcript.originalname, false) : null
+      const parsed = transcript ? parseUtteranceFile(readData(transcript), transcript.originalname, false) : null
 
       const id = repo.nextCallId(db)
       const source = parsed ? 'transcript_import' : 'upload'
-      const stored = storeAudio(id, audio)
-      repo.insertCall(db, {
-        id,
-        title: str(meta.title) ?? path.basename(audio.originalname, path.extname(audio.originalname)),
-        agentName: str(meta.agentName) ?? '',
-        customerName: str(meta.customerName) ?? '',
-        callDate: parseCallDate(meta.callDate),
-        source,
-        agentChannel: Number(meta.agentChannel ?? 0),
-        audioFile: stored.rel,
-        audioName: stored.name,
-        audioMime: stored.mime,
-        stageLog: planStages(source, true),
-        speakerSource: parsed ? (parsed.utterances.every((u) => u.speaker !== 'unknown') ? 'provided' : null) : null,
-      })
-      if (parsed) {
-        // Predictions inside a transcript file are deliberately dropped: the model must produce them.
-        repo.replaceUtterances(db, id, parsed.utterances.map((u) => ({ speaker: u.speaker, text: u.text, start: u.start, end: u.end })))
-      }
-      if (transcript) fs.rmSync(transcript.path, { force: true })
+      const audioInfo = storeAudio(id, audio)
+      stored = { id, rel: audioInfo.rel }
+
+      db.transaction(() => {
+        repo.insertCall(db, {
+          id,
+          title: str(meta.title) ?? path.basename(audio.originalname, path.extname(audio.originalname)),
+          agentName: str(meta.agentName) ?? '',
+          customerName: str(meta.customerName) ?? '',
+          callDate,
+          source,
+          agentChannel: Number(meta.agentChannel ?? 0),
+          audioFile: audioInfo.rel,
+          audioName: audioInfo.name,
+          audioMime: audioInfo.mime,
+          stageLog: planStages(source, true),
+          speakerSource: parsed ? (parsed.utterances.every((u) => u.speaker !== 'unknown') ? 'provided' : null) : null,
+        })
+        if (parsed) {
+          // Drop any model claims on transcript-only import; preserve timing, speaker, text and optional ASR confidence.
+          repo.replaceUtterances(
+            db,
+            id,
+            parsed.utterances.map((u) => ({
+              speaker: u.speaker,
+              text: u.text,
+              start: u.start,
+              end: u.end,
+              asrConf: u.asrConf ?? null,
+            })),
+          )
+        }
+      })()
+
+      committed = true
       pipeline.enqueue(id)
       res.status(202).json({ id })
     } catch (e) {
-      cleanup(req)
+      if (!committed && stored) removeCallAudioDirectory(config.uploadsDir, stored.id, stored.rel)
       throw e
-    }
+    } finally { cleanupTmp(req) }
   })
 
-  app.post('/api/calls/import', fields, (req, res) => {
+  app.post('/api/calls/import', importFields, (req, res) => {
+    let stored: { id: string; rel: string } | null = null
+    let committed = false
     try {
       const f = filesOf(req)
       const results = f.results?.[0]
       if (!results) throw new HttpError(400, 'Cần chọn tệp kết quả (.json hoặc .csv).')
       const meta = MetaFields.parse(req.body)
-      const parsed = parseUtteranceFile(fs.readFileSync(results.path), results.originalname, true)
+      const parsed = parseUtteranceFile(readData(results), results.originalname, true)
+      const callDate = parseCallDate(str(meta.callDate) ?? parsed.meta.callDate)
       const audio = f.audio?.[0]
 
       const id = repo.nextCallId(db)
-      const stored = audio ? storeAudio(id, audio) : null
-      repo.insertCall(db, {
-        id,
-        title: str(meta.title) ?? parsed.meta.title ?? path.basename(results.originalname, path.extname(results.originalname)),
-        agentName: str(meta.agentName) ?? parsed.meta.agentName ?? '',
-        customerName: str(meta.customerName) ?? parsed.meta.customerName ?? '',
-        callDate: parseCallDate(str(meta.callDate) ?? parsed.meta.callDate),
-        source: 'results_import',
-        agentChannel: 0,
-        audioFile: stored?.rel ?? null,
-        audioName: stored?.name ?? null,
-        audioMime: stored?.mime ?? null,
-        provenance: 'imported',
-        speakerSource: parsed.utterances.every((u) => u.speaker !== 'unknown') ? 'provided' : null,
-        stageLog: planStages('results_import', !!stored),
-      })
-      repo.replaceUtterances(db, id, parsed.utterances)
-      repo.updateCall(db, id, { duration: parsed.utterances.reduce((m, u) => Math.max(m, u.end), 0) })
-      fs.rmSync(results.path, { force: true })
+      const audioInfo = audio ? storeAudio(id, audio) : null
+      if (audioInfo) stored = { id, rel: audioInfo.rel }
+
+      db.transaction(() => {
+        // Imported copies ALWAYS receive provenance = 'imported' regardless of source metadata claims.
+        repo.insertCall(db, {
+          id,
+          title: str(meta.title) ?? parsed.meta.title ?? path.basename(results.originalname, path.extname(results.originalname)),
+          agentName: str(meta.agentName) ?? parsed.meta.agentName ?? '',
+          customerName: str(meta.customerName) ?? parsed.meta.customerName ?? '',
+          callDate,
+          source: 'results_import',
+          agentChannel: Number(meta.agentChannel ?? 0),
+          audioFile: audioInfo?.rel ?? null,
+          audioName: audioInfo?.name ?? null,
+          audioMime: audioInfo?.mime ?? null,
+          provenance: 'imported',
+          speakerSource: parsed.utterances.every((u) => u.speaker !== 'unknown') ? 'provided' : null,
+          stageLog: planStages('results_import', !!stored),
+        })
+        repo.replaceUtterances(db, id, parsed.utterances)
+        repo.updateCall(db, id, { duration: parsed.utterances.reduce((m, u) => Math.max(m, u.end), 0) })
+      })()
+
+      committed = true
       pipeline.enqueue(id)
       res.status(202).json({ id })
     } catch (e) {
-      cleanup(req)
+      if (!committed && stored) removeCallAudioDirectory(config.uploadsDir, stored.id, stored.rel)
       throw e
-    }
+    } finally { cleanupTmp(req) }
   })
 
-  // ---- Calls: audio, review, retry, delete -------------------------------
+  // ---- Calls: audio, review, swap-speakers, retry, delete ----------------
   app.get('/api/calls/:id/audio', (req, res) => {
     const r = repo.getCallRow(db, req.params.id)
     if (!r?.audio_file) throw new HttpError(404, 'Cuộc gọi này không có tệp âm thanh.')
-    const abs = path.resolve(config.uploadsDir, r.audio_file)
-    if (!abs.startsWith(path.resolve(config.uploadsDir)) || !fs.existsSync(abs)) throw new HttpError(404, 'Không tìm thấy tệp âm thanh.')
+    const abs = resolveStoredAudio(config.uploadsDir, r.audio_file)
+    if (!abs) throw new HttpError(404, 'Không tìm thấy tệp âm thanh.')
     res.setHeader('Content-Type', r.audio_mime ?? 'application/octet-stream')
     res.sendFile(abs, { acceptRanges: true })
   })
 
   app.put('/api/calls/:id/review', (req, res) => {
     res.json(applyReview(db, req.params.id, ReviewBody.parse(req.body)))
+  })
+
+  app.post('/api/calls/:id/swap-speakers', (req, res) => {
+    const body = SwapSpeakersBody.parse(req.body)
+    res.json(swapCallSpeakers(db, req.params.id, body.baseVersion, body.actor))
   })
 
   app.post('/api/calls/:id/retry', (req, res) => {
@@ -216,24 +298,33 @@ export function createApp({ db, config, client, pipeline }: AppDeps) {
   })
 
   app.delete('/api/calls/:id', (req, res) => {
+    const row = repo.getCallRow(db, req.params.id)
+    if (!row) throw new HttpError(404, 'Không tìm thấy cuộc gọi.')
+    if (row.status === 'queued' || row.status === 'processing') throw new HttpError(409, 'Không thể xóa cuộc gọi đang xử lý.')
     const removed = repo.deleteCall(db, req.params.id)
     if (!removed) throw new HttpError(404, 'Không tìm thấy cuộc gọi.')
-    if (removed.audioFile) fs.rmSync(path.join(config.uploadsDir, path.dirname(removed.audioFile)), { recursive: true, force: true })
+    if (removed.audioFile) removeCallAudioDirectory(config.uploadsDir, req.params.id, removed.audioFile)
     res.status(204).end()
   })
 
-  // ---- Reports -------------------------------------------------------------
+  // ---- Reports & Exports -------------------------------------------------
   const filterOf = (req: Request) => ({ provenance: str(req.query.provenance), from: str(req.query.from), to: str(req.query.to) })
   const sendCsv = (res: Response, name: string, body: string) => {
     res.setHeader('Content-Type', 'text/csv; charset=utf-8')
     res.setHeader('Content-Disposition', `attachment; filename="${name}"`)
     res.send(body)
   }
+
   app.get('/api/analytics', (req, res) => res.json(buildAnalytics(db, filterOf(req))))
   app.get('/api/export/analytics.csv', (req, res) => sendCsv(res, 'isemotalk-analytics.csv', exportAnalyticsCsv(db, filterOf(req))))
   app.get('/api/export/reviews.csv', (req, res) => {
     const ids = str(req.query.ids)?.split(',').filter(Boolean)
     sendCsv(res, 'isemotalk-reviews.csv', exportReviewsCsv(db, ids, str(req.query.provenance)))
+  })
+  app.get('/api/export/feedback.jsonl', (req, res) => {
+    res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8')
+    res.setHeader('Content-Disposition', 'attachment; filename="isemotalk-feedback.jsonl"')
+    res.send(exportFeedbackJsonl(db, str(req.query.provenance)))
   })
   app.get('/api/calls/:id/export.csv', (req, res) => {
     if (!repo.getCallRow(db, req.params.id)) throw new HttpError(404, 'Không tìm thấy cuộc gọi.')
@@ -243,29 +334,32 @@ export function createApp({ db, config, client, pipeline }: AppDeps) {
     const c = repo.getCallDetail(db, req.params.id)
     if (!c) throw new HttpError(404, 'Không tìm thấy cuộc gọi.')
     res.setHeader('Content-Disposition', `attachment; filename="${c.id}.json"`)
-    res.json({
-      call: { title: c.title, agentName: c.agentName, customerName: c.customerName, callDate: c.callDate, provenance: c.provenance },
-      utterances: c.utterances.map((u) => ({
-        speaker: u.speaker, start: u.start, end: u.end, text: u.text,
-        acoustic: u.acoustic, lexical: u.lexical, fused: u.fused,
-        review: u.review, flagged: u.flagged,
-      })),
-    })
+    res.json(exportCallEvidenceJson(c))
   })
 
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Đường dẫn API không tồn tại.')))
 
-  // ---- Errors --------------------------------------------------------------
+  // ---- Error handler (forwards HttpError.extra: version_conflict, unresolved_review, utteranceIds) ----
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     if (err instanceof HttpError) return void res.status(err.status).json({ error: err.message, ...err.extra })
     if (err instanceof ImportError) return void res.status(400).json({ error: err.message, details: err.details })
     if (err instanceof InferenceError) return void res.status(502).json({ error: err.message, code: err.code })
     if (err instanceof ZodError)
-      return void res.status(400).json({ error: 'Dữ liệu gửi lên không hợp lệ.', details: err.issues.map((i) => `${i.path.join('.') || 'body'}: ${i.message}`) })
+      return void res.status(400).json({
+        error: 'Dữ liệu gửi lên không hợp lệ.',
+        details: err.issues.map((i) => `${i.path.join('.') || 'body'}: ${i.message}`),
+      })
     if (err instanceof multer.MulterError) {
-      const msg = err.code === 'LIMIT_FILE_SIZE' ? `Tệp quá lớn (tối đa ${Math.round(config.maxUploadBytes / 1024 / 1024)} MB).` : `Lỗi tải tệp: ${err.message}`
+      const msg =
+        err.code === 'LIMIT_FILE_SIZE'
+          ? `Tệp quá lớn (tối đa ${Math.round(config.maxUploadBytes / 1024 / 1024)} MB).`
+          : `Lỗi tải tệp: ${err.message}`
       return void res.status(err.code === 'LIMIT_FILE_SIZE' ? 413 : 400).json({ error: msg })
     }
+    // Express body-parser errors are client errors, not internal server failures.
+    const bodyError = err as { type?: string } | null
+    if (bodyError?.type === 'entity.parse.failed') return void res.status(400).json({ error: 'JSON không hợp lệ.' })
+    if (bodyError?.type === 'entity.too.large') return void res.status(413).json({ error: 'Dữ liệu gửi lên quá lớn.' })
     console.error(err)
     res.status(500).json({ error: 'Lỗi máy chủ nội bộ.' })
   })

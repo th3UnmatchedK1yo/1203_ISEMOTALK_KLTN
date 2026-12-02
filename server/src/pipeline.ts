@@ -1,4 +1,5 @@
 import path from 'node:path'
+import fs from 'node:fs'
 import { type Config, useMultipartTransport } from './config'
 import type { DB } from './db'
 import {
@@ -12,6 +13,8 @@ import {
 } from './domain'
 import { InferenceError, validateAnalyzeResult, validatePredictions, type EmotionPredictionItem, type InferenceClient } from './inference/client'
 import * as repo from './repo'
+import { probeImportedAudio } from './local-probe'
+import { resolveStoredAudio } from './storage'
 
 export const STAGE_LABELS: Record<StageKey, string> = {
   validate: 'Kiểm tra âm thanh', transcribe: 'Nhận dạng giọng nói (ASR)',
@@ -222,7 +225,7 @@ export class Pipeline {
         }
         const speakerSource: SpeakerSource =
           res.speakerSource === 'none' ? 'unassigned' : (res.speakerSource as SpeakerSource)
-        const prov: Provenance = res.provenance === 'mock' ? 'mock' : 'real'
+        const prov: Provenance = res.provenance === 'mock' || /^DEMO-\d{4}$/.test(id) ? 'mock' : 'real'
         repo.updateCall(this.db, id, {
           duration: p.duration,
           peaks: p.peaks,
@@ -268,7 +271,11 @@ export class Pipeline {
     const rel = path.relative(root, file)
     if (!rel || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel))
       throw new PipelineError('Audio path outside uploads directory.')
-    return file
+    // Existing files must resolve inside the storage root. Missing files are reported by the selected adapter.
+    if (!fs.existsSync(file)) return file
+    const resolved = resolveStoredAudio(root, row.audio_file)
+    if (!resolved) throw new PipelineError('Không tìm thấy tệp âm thanh hợp lệ trong thư mục uploads.')
+    return resolved
   }
 
   private async runStage(id: string, stage: StageKey): Promise<{ detail?: string; skipped?: boolean }> {
@@ -277,7 +284,10 @@ export class Pipeline {
 
     switch (stage) {
       case 'validate': {
-        const p = await this.client.probe({ path: this.audioPath(row) })
+        const file = this.audioPath(row)
+        const p = row.source === 'results_import' && useMultipartTransport(this.config)
+          ? await probeImportedAudio(file, this.config.minDurationSec, this.config.maxDurationSec)
+          : await this.client.probe({ path: file })
         if (p.duration < this.config.minDurationSec) throw new PipelineError('Tệp âm thanh quá ngắn (dưới 1 giây).')
         if (p.duration > this.config.maxDurationSec) throw new PipelineError('Tệp âm thanh quá dài (tối đa 3 giờ).')
         const existing = utts()
@@ -305,7 +315,7 @@ export class Pipeline {
           })),
         )
         const speakerSource: SpeakerSource = r.speakerSource === 'channel' ? 'channel' : r.speakerSource === 'mock' ? 'mock' : 'unassigned'
-        repo.updateCall(this.db, id, { provenance: r.provenance, speakerSource })
+        repo.updateCall(this.db, id, { provenance: /^DEMO-\d{4}$/.test(id) ? 'mock' : r.provenance, speakerSource })
         return { detail: `${r.segments.length} câu${r.provenance === 'mock' ? ' · mô phỏng' : ''}` }
       }
 

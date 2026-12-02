@@ -55,6 +55,8 @@ export interface Utterance {
   idx: number
   speaker: Speaker
   text: string
+  originalText?: string | null
+  originalSpeaker?: Speaker | null
   start: number // seconds
   end: number // seconds
   acoustic: Prediction | null
@@ -136,10 +138,10 @@ export function computeAgreement(
 }
 
 /** Human verdict overrides the model; an unreviewed abstention has no final emotion. */
-export function finalEmotion(u: Pick<Utterance, 'fused' | 'review' | 'decision'>): Emotion | null {
+export function finalEmotion(u: Pick<Utterance, 'fused' | 'review' | 'decision'> & Partial<Pick<Utterance, 'textEdited'>>): Emotion | null {
   if (u.review.decision && u.review.emotion) return u.review.emotion
   if (u.review.decision === 'confirmed') return u.fused?.emotion ?? null
-  return u.decision === 'ABSTAIN' ? null : u.fused?.emotion ?? null
+  return u.decision === 'ABSTAIN' || u.textEdited ? null : u.fused?.emotion ?? null
 }
 
 // Model-only statistics: an abstention is a review signal, not an emotion finding.
