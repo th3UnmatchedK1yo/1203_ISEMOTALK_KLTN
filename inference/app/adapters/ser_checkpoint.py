@@ -5,6 +5,8 @@ import hashlib
 import importlib
 import inspect
 import json
+import os
+import importlib.util
 import sys
 import threading
 from pathlib import Path
@@ -26,6 +28,14 @@ def verification_path(config_path: Path) -> Path:
 
 
 def read_verification(config_path: Path, factory: Optional[str] = None) -> tuple[bool, str]:
+    if factory == "app.adapters.ra_alser_v2_2:load_ra_alser_v2_2":
+        if config_path.name != "backbone_manifest.json":
+            return False, "Frozen factory requires backbone_manifest.json"
+        try:
+            from .ra_alser_v2_2 import verify_frozen_bundle_dir
+        except ImportError:
+            return False, "Frozen candidate dependencies unavailable"
+        return verify_frozen_bundle_dir(config_path.parent)
     vp = verification_path(config_path)
     if not vp.is_file():
         return False, "chưa có verification.json — chạy: python -m app.verify --manifest <tệp.jsonl>"
@@ -66,8 +76,13 @@ class CheckpointSer:
         problem = self._problem()
         if problem:
             return Status(self.name, False, False, problem, verified=False)
+        if self.factory == "app.adapters.ra_alser_v2_2:load_ra_alser_v2_2":
+            if os.environ.get("ISEMO_RA_SERVING_CANDIDATE") != "1":
+                return Status(self.name, False, False, "Frozen serving candidate disabled pending parity", verified=False)
+            if any(importlib.util.find_spec(m) is None for m in ("torch", "transformers", "py_vncorenlp")):
+                return Status(self.name, False, False, "Frozen candidate dependencies unavailable", verified=False)
         ok, why = read_verification(self.config_path, self.factory)
-        if not ok and not self.allow_unverified:
+        if not ok and (not self.allow_unverified or self.factory == "app.adapters.ra_alser_v2_2:load_ra_alser_v2_2"):
             return Status(self.name, False, False, f"Checkpoint chưa được xác minh: {why}", verified=False)
         suffix = "" if ok else f" (BỎ QUA xác minh: {why})"
         return Status(self.name, True, False, f"{self.factory}{suffix}", verified=ok)
@@ -82,7 +97,7 @@ class CheckpointSer:
         try:
             cfg = json.loads(self.config_path.read_text(encoding="utf-8"))
             cfg.setdefault("_config_dir", str(self.config_path.parent))
-            if cfg["_config_dir"] not in sys.path:
+            if self.factory != "app.adapters.ra_alser_v2_2:load_ra_alser_v2_2" and cfg["_config_dir"] not in sys.path:
                 sys.path.insert(0, cfg["_config_dir"])
             model = getattr(importlib.import_module(module_name), func_name)(cfg)
         except Exception as e:
@@ -94,7 +109,7 @@ class CheckpointSer:
         self._accepts_asr_conf = "asr_conf" in sig.parameters or any(
             p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
         )
-        labels = [str(x).lower() for x in cfg.get("labels", EMOTIONS)]
+        labels = [str(x).lower() for x in cfg.get("label_order", cfg.get("labels", EMOTIONS))]
         if sorted(labels) != sorted(EMOTIONS):
             raise ModelNotReady(f"labels phải là hoán vị của {list(EMOTIONS)}, nhận được {labels}.")
         self._labels = labels

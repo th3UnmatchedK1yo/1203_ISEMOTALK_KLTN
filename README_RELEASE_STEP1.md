@@ -1,0 +1,8 @@
+# ISEmoTalk release candidate - Step 1: Studio + Analytics
+Apply to the cumulative audited Phase 2B checkout. Includes unchanged audited 2C-1/2C-2 components and tests. Keeps existing Vite config. Does not change backend, inference, research, or dependency versions.
+
+New integration: pinned snapshot and ReviewDraftState, parent inline edit, one seek sequence, data-router navigation blocker, beforeunload guard, native media player, timeline, four inspector tabs, guarded versioned review and swap, audit query, status/retry handling, Analytics API, Recharts, filters and real exports. No live screen uses mockData. Run `node scripts/prune_legacy.mjs` to remove three obsolete files after verifying imports. The script will refuse if an import remains. Keep old type definitions and unused UI utility components for compatibility. The code uses the existing React Router 6.26+, Radix tabs, TanStack Query v5 and Recharts dependencies.
+
+Local acceptance: clear inherited NODE_ENV and INFERENCE_TRANSPORT. Run `npm run typecheck:server`, `npm test -- --reporter=dot`, `npm run build`. Expected 217 Vitest cases (212 baseline + 5). This is an expected count, NOT a native PASS claim. Test both ready and failed calls, audio, overlapping tracks, no-audio, pending/QA editing, role/moment guard, version conflict, navigation and analytics/export on your local machine before Step 2.
+
+Sandbox: 114/114 focused frontend tests via Node test compatibility harness; pure TS strict/noUnused passed; TS/TSX transpilation passed. Native React/Vite/Vitest, 89 backend tests, React static-render tests and browser interactions not run due npm DNS and missing dependencies. Never claim end-to-end acceptance based on these results. No GitHub push performed.

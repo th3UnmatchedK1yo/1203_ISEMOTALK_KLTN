@@ -3,6 +3,7 @@ import path from 'node:path'
 export type InferenceTransport = 'auto' | 'multipart' | 'legacy'
 
 export interface Config {
+  authDisabled?: boolean
   host: string
   port: number
   corsOrigin: string
@@ -42,6 +43,7 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
   const dataDir = overrides.dataDir ?? path.resolve(process.env.ISEMO_DATA_DIR ?? 'server/data')
   const inferenceUrl = (process.env.INFERENCE_BASE_URL ?? process.env.INFERENCE_URL ?? 'http://127.0.0.1:8001').replace(/\/+$/, '')
   const cfg: Config = {
+    authDisabled: process.env.NODE_ENV === 'test',
     host: process.env.HOST ?? '127.0.0.1',
     port: Number(process.env.PORT ?? 3001),
     corsOrigin: process.env.CORS_ORIGIN ?? '*',

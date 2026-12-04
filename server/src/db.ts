@@ -5,6 +5,17 @@ import path from 'node:path'
 export type DB = Database.Database
 
 const SCHEMA = `
+CREATE TABLE IF NOT EXISTS users (
+ id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT UNIQUE NOT NULL,
+ password_hash TEXT NOT NULL, display_name TEXT NOT NULL,
+ role TEXT NOT NULL CHECK(role IN ('admin','qa_reviewer')), created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sessions (
+ token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ expires_at TEXT NOT NULL, created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_expiry ON sessions(expires_at);
+
 CREATE TABLE IF NOT EXISTS calls (
   id TEXT PRIMARY KEY,
   title TEXT NOT NULL,

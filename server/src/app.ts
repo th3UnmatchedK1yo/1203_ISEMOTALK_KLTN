@@ -1,4 +1,5 @@
 import cors from 'cors'
+import { installAuth, type AuthUser } from './auth'
 import { randomUUID } from 'node:crypto'
 import express, { type NextFunction, type Request, type Response } from 'express'
 import fs from 'node:fs'
@@ -61,8 +62,10 @@ export function createApp({ db, config, client, pipeline }: AppDeps) {
           .split(',')
           .map((s) => s.trim())
           .filter(Boolean)
-  app.use(cors({ origin: corsOrigin }))
+  app.disable('x-powered-by')
+  if (config.authDisabled) app.use(cors({ origin: corsOrigin }))
   app.use(express.json({ limit: '5mb' }))
+  installAuth(app, db, config)
 
   const upload = multer({
     storage: multer.diskStorage({
@@ -279,11 +282,11 @@ export function createApp({ db, config, client, pipeline }: AppDeps) {
   })
 
   app.put('/api/calls/:id/review', (req, res) => {
-    res.json(applyReview(db, req.params.id, ReviewBody.parse(req.body)))
+    res.json(applyReview(db, req.params.id, ReviewBody.parse({...req.body, ...(res.locals.authUser ? {actor:(res.locals.authUser as AuthUser).username}: {})})))
   })
 
   app.post('/api/calls/:id/swap-speakers', (req, res) => {
-    const body = SwapSpeakersBody.parse(req.body)
+    const body = SwapSpeakersBody.parse({...req.body, ...(res.locals.authUser ? {actor:(res.locals.authUser as AuthUser).username}: {})})
     res.json(swapCallSpeakers(db, req.params.id, body.baseVersion, body.actor))
   })
 
@@ -338,6 +341,17 @@ export function createApp({ db, config, client, pipeline }: AppDeps) {
   })
 
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Đường dẫn API không tồn tại.')))
+
+  if (process.env.NODE_ENV === 'production') {
+    const dist = path.resolve('dist')
+    if (!fs.existsSync(path.join(dist, 'index.html'))) throw new Error('Production requires npm run build before start')
+    app.use(express.static(dist, { index: false, fallthrough: true }))
+    app.use((req, res, next) => {
+      if (req.method !== 'GET' || path.extname(req.path) || !req.accepts('html')) return next()
+      res.setHeader('Cache-Control', 'no-cache')
+      res.sendFile(path.join(dist, 'index.html'))
+    })
+  }
 
   // ---- Error handler (forwards HttpError.extra: version_conflict, unresolved_review, utteranceIds) ----
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {

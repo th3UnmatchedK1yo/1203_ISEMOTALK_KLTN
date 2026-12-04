@@ -1,20 +1,90 @@
-import { Routes, Route } from 'react-router-dom'
+import { AuthProvider, useAuth } from './components/auth/AuthProvider'
+import { LoginPage } from './pages/LoginPage'
+import { Component, Suspense, lazy, type ErrorInfo, type ReactNode } from 'react'
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { AlertTriangle } from 'lucide-react'
 import { AppShell } from './components/layout/AppShell'
-import { CallsPage } from './pages/CallsPage'
-import { CallReviewPage } from './pages/CallReviewPage'
-import { AnalyticsPage } from './pages/AnalyticsPage'
+import { UploadModalProvider } from './components/calls/UploadModalContext'
 
-function App() {
+const CallsPage = lazy(() => import('./pages/CallsPage').then((m) => ({ default: m.CallsPage })))
+const CallReviewPage = lazy(() => import('./pages/CallReviewPage').then((m) => ({ default: m.CallReviewPage })))
+const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage').then((m) => ({ default: m.AnalyticsPage })))
+
+function PageFallback() {
   return (
-    <AppShell>
-      <Routes>
-        <Route path="/" element={<CallsPage />} />
-        <Route path="/calls" element={<CallsPage />} />
-        <Route path="/calls/:callId" element={<CallReviewPage />} />
-        <Route path="/analytics" element={<AnalyticsPage />} />
-      </Routes>
-    </AppShell>
+    <div role="status" aria-live="polite" className="flex min-h-[260px] items-center justify-center rounded-xl border border-slate-200 bg-white text-sm text-slate-500">
+      Đang tải màn hình...
+    </div>
   )
 }
 
+interface RouteErrorBoundaryState {
+  hasError: boolean
+}
+
+class RouteErrorBoundary extends Component<{ children: ReactNode }, RouteErrorBoundaryState> {
+  state: RouteErrorBoundaryState = { hasError: false }
+
+  static getDerivedStateFromError(): RouteErrorBoundaryState {
+    return { hasError: true }
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error('[RouteErrorBoundary]', error, info)
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div role="alert" className="flex min-h-[260px] flex-col items-center justify-center gap-3 rounded-xl border border-rose-200 bg-rose-50/70 p-6 text-center">
+          <AlertTriangle className="h-8 w-8 text-rose-600" />
+          <div className="text-sm font-semibold text-rose-900">Đã xảy ra lỗi khi tải trang</div>
+          <p className="max-w-md text-xs text-rose-700">Màn hình không thể hiển thị. Hãy thử tải lại trang.</p>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
+          >
+            Tải lại trang
+          </button>
+        </div>
+      )
+    }
+    return this.props.children
+  }
+}
+
+function ProtectedApp() {
+  const location = useLocation()
+  const auth = useAuth()
+  if (auth.loading) return <PageFallback />
+  if (!auth.user) return location.pathname === '/login' ? <LoginPage /> : <Navigate to="/login" replace />
+  if (location.pathname === '/login') return <Navigate to="/calls" replace />
+
+  return (
+    <UploadModalProvider>
+      <AppShell>
+        <RouteErrorBoundary key={location.pathname}>
+          <Suspense fallback={<PageFallback />}>
+            <Routes>
+              <Route path="/" element={<CallsPage />} />
+              <Route path="/calls" element={<CallsPage />} />
+              <Route
+                path="/calls/:callId"
+                element={<CallReviewPage />}
+              />
+              <Route
+                path="/analytics"
+                element={<AnalyticsPage />}
+              />
+              <Route path="*" element={<Navigate to="/calls" replace />} />
+            </Routes>
+          </Suspense>
+        </RouteErrorBoundary>
+      </AppShell>
+    </UploadModalProvider>
+  )
+}
+
+function App() { return <AuthProvider><ProtectedApp /></AuthProvider> }
 export default App

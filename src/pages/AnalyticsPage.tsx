@@ -1,94 +1,28 @@
-﻿import { useMemo } from 'react'
-import { Phone, AlertTriangle, MessageSquare, Clock } from 'lucide-react'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { generateMockCalls } from '@/data/mockData'
-import { EMOTION_LABELS } from '@/types'
-import { PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
+import { useState } from 'react'
+import { Link } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
+import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts'
+import { getAnalytics, analyticsCsvUrl, reviewsCsvUrl, feedbackJsonlUrl } from '@/lib/api'
+import { EMOTION_LABEL_VI, OP_STATUS_LABEL_VI, EMO_STATUS_LABEL_VI, formatPercent01, formatRiskScore, PROVENANCE_LABEL_VI } from '@/lib/contract'
+import { EMOTIONS, OP_STATUSES, EMO_STATUSES, type AnalyticsFilter, type AnalyticsResponse, type Provenance } from '@/types/api'
+import { formatIsoDateShort } from '@/lib/callsQueue'
+import { formatAuditPayloadSafe, getAuditActionLabelVi } from '@/lib/studioReviewTabs'
+import { Button } from '@/components/ui/button'
 
-export function AnalyticsPage() {
-  const calls = useMemo(() => generateMockCalls(), [])
-
-  const stats = useMemo(() => {
-    const totalCalls = calls.length
-    const callsNeedingReview = calls.filter((c) => c.reviewStatus !== 'reviewed').length
-    const criticalMomentsTotal = calls.reduce((acc, c) => acc + c.summary.criticalMomentCount, 0)
-    const totalUtterances = calls.reduce((acc, c) => acc + c.utterances.length, 0)
-    const modalityDisagreements = calls.reduce((acc, c) => acc + c.summary.modalityDisagreementCount, 0)
-    const modalityDisagreementRate = totalUtterances > 0 ? (modalityDisagreements / totalUtterances) * 100 : 0
-    return { totalCalls, callsNeedingReview, criticalMomentsTotal, modalityDisagreementRate }
-  }, [calls])
-
-  const emotionDistribution = useMemo(() => {
-    const counts = { neutral: 0, happy: 0, sad: 0, angry: 0 }
-    calls.forEach((call) => { counts[call.summary.dominantEmotion]++ })
-    return [
-      { name: EMOTION_LABELS.neutral, value: counts.neutral, color: '#94a3b8' },
-      { name: EMOTION_LABELS.happy, value: counts.happy, color: '#22c55e' },
-      { name: EMOTION_LABELS.sad, value: counts.sad, color: '#3b82f6' },
-      { name: EMOTION_LABELS.angry, value: counts.angry, color: '#ef4444' },
-    ]
-  }, [calls])
-
-  const priorityDistribution = useMemo(() => {
-    const counts = { low: 0, medium: 0, high: 0 }
-    calls.forEach((call) => { counts[call.reviewPriority]++ })
-    return [
-      { name: 'Muc thap', value: counts.low, color: '#3b82f6' },
-      { name: 'Muc trung binh', value: counts.medium, color: '#f59e0b' },
-      { name: 'Muc cao', value: counts.high, color: '#ef4444' },
-    ]
-  }, [calls])
-
-  const negativeRatioDistribution = useMemo(() => {
-    return [
-      { range: '0-15%', count: calls.filter((c) => c.summary.negativeEmotionRatio <= 0.15).length },
-      { range: '15-30%', count: calls.filter((c) => c.summary.negativeEmotionRatio > 0.15 && c.summary.negativeEmotionRatio <= 0.3).length },
-      { range: '30-50%', count: calls.filter((c) => c.summary.negativeEmotionRatio > 0.3 && c.summary.negativeEmotionRatio <= 0.5).length },
-      { range: '>50%', count: calls.filter((c) => c.summary.negativeEmotionRatio > 0.5).length },
-    ]
-  }, [calls])
-
-  const criticalMomentTypes = useMemo(() => {
-    const types = { escalation: 0, recovery: 0, sustained_negative: 0, modality_disagreement: 0, high_confidence_change: 0 }
-    calls.forEach((call) => { call.criticalMoments.forEach((m) => { types[m.type]++ }) })
-    return [
-      { name: 'Leo thang', count: types.escalation },
-      { name: 'Hoi phuc', count: types.recovery },
-      { name: 'Tieu cuu keo dai', count: types.sustained_negative },
-      { name: 'Bat dong', count: types.modality_disagreement },
-      { name: 'Thay doi cao', count: types.high_confidence_change },
-    ]
-  }, [calls])
-
-  const callsNeedingAttention = useMemo(() => {
-    return calls.filter((c) => c.reviewPriority === 'high' && c.reviewStatus !== 'reviewed').slice(0, 5)
-  }, [calls])
-
-  return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">Bao cao phan tich</h1>
-        <p className="text-sm text-muted-foreground">Thong ke ve xu ly va danh gia cuoc goi</p>
-      </div>
-
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-        <Card><CardContent className="pt-6"><div className="flex items-center gap-4"><div className="rounded-full bg-blue-100 p-3"><Phone className="h-6 w-6 text-blue-600" /></div><div><p className="text-sm text-muted-foreground">Tong cuoc goi</p><p className="text-2xl font-bold">{stats.totalCalls}</p></div></div></CardContent></Card>
-        <Card><CardContent className="pt-6"><div className="flex items-center gap-4"><div className="rounded-full bg-amber-100 p-3"><Clock className="h-6 w-6 text-amber-600" /></div><div><p className="text-sm text-muted-foreground">Can xem xet</p><p className="text-2xl font-bold">{stats.callsNeedingReview}</p></div></div></CardContent></Card>
-        <Card><CardContent className="pt-6"><div className="flex items-center gap-4"><div className="rounded-full bg-red-100 p-3"><AlertTriangle className="h-6 w-6 text-red-600" /></div><div><p className="text-sm text-muted-foreground">Khoanh khac quan trong</p><p className="text-2xl font-bold">{stats.criticalMomentsTotal}</p></div></div></CardContent></Card>
-        <Card><CardContent className="pt-6"><div className="flex items-center gap-4"><div className="rounded-full bg-purple-100 p-3"><MessageSquare className="h-6 w-6 text-purple-600" /></div><div><p className="text-sm text-muted-foreground">Ty le bat dong</p><p className="text-2xl font-bold">{stats.modalityDisagreementRate.toFixed(1)}%</p></div></div></CardContent></Card>
-      </div>
-
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card><CardHeader><CardTitle className="text-base">Phan bo cam xuc chinh</CardTitle></CardHeader><CardContent><div className="h-[250px]"><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={emotionDistribution} cx="50%" cy="50%" innerRadius={60} outerRadius={90} paddingAngle={2} dataKey="value" label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}>{emotionDistribution.map((entry, index) => (<Cell key={`cell-${index}`} fill={entry.color} />))}</Pie><Tooltip /></PieChart></ResponsiveContainer></div></CardContent></Card>
-        <Card><CardHeader><CardTitle className="text-base">Phan bo muc uu tien xem xet</CardTitle></CardHeader><CardContent><div className="h-[250px]"><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={priorityDistribution} cx="50%" cy="50%" innerRadius={60} outerRadius={90} paddingAngle={2} dataKey="value" label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}>{priorityDistribution.map((entry, index) => (<Cell key={`cell-${index}`} fill={entry.color} />))}</Pie><Tooltip /></PieChart></ResponsiveContainer></div></CardContent></Card>
-      </div>
-
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card><CardHeader><CardTitle className="text-base">Phan bo ty le cam xuc tieu cuc</CardTitle></CardHeader><CardContent><div className="h-[250px]"><ResponsiveContainer width="100%" height="100%"><BarChart data={negativeRatioDistribution}><CartesianGrid strokeDasharray="3 3" className="stroke-muted" /><XAxis dataKey="range" className="text-xs" /><YAxis className="text-xs" /><Tooltip /><Bar dataKey="count" fill="#ef4444" radius={[4, 4, 0, 0]} /></BarChart></ResponsiveContainer></div></CardContent></Card>
-        <Card><CardHeader><CardTitle className="text-base">Phan bo loai khoanh khac quan trong</CardTitle></CardHeader><CardContent><div className="h-[250px]"><ResponsiveContainer width="100%" height="100%"><BarChart data={criticalMomentTypes}><CartesianGrid strokeDasharray="3 3" className="stroke-muted" /><XAxis dataKey="name" className="text-xs" /><YAxis className="text-xs" /><Tooltip /><Bar dataKey="count" fill="#f59e0b" radius={[4, 4, 0, 0]} /></BarChart></ResponsiveContainer></div></CardContent></Card>
-      </div>
-
-      <Card><CardHeader><CardTitle className="text-base flex items-center gap-2"><AlertTriangle className="h-4 w-4 text-amber-500" />Cuoc goi can uu tien xem xet</CardTitle></CardHeader><CardContent><div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr className="border-b"><th className="text-left py-3 px-4 font-medium">Ma cuoc goi</th><th className="text-left py-3 px-4 font-medium">Khach hang</th><th className="text-left py-3 px-4 font-medium">Agent</th><th className="text-center py-3 px-4 font-medium">Muc uu tien</th><th className="text-center py-3 px-4 font-medium">Khoanh khac QK</th><th className="text-center py-3 px-4 font-medium">Bat dong</th></tr></thead><tbody>{callsNeedingAttention.length === 0 ? (<tr><td colSpan={6} className="text-center py-8 text-muted-foreground">Khong co cuoc goi nao can uu tien cao</td></tr>) : (callsNeedingAttention.map((call) => (<tr key={call.id} className="border-b hover:bg-slate-50"><td className="py-3 px-4 font-medium">{call.id}</td><td className="py-3 px-4">{call.customer.name}</td><td className="py-3 px-4">{call.agent.name}</td><td className="py-3 px-4 text-center"><span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium ${call.reviewPriority === 'high' ? 'bg-red-100 text-red-700' : call.reviewPriority === 'medium' ? 'bg-yellow-100 text-yellow-700' : 'bg-blue-100 text-blue-700'}`}>Muc {call.reviewPriority === 'high' ? 'cao' : call.reviewPriority === 'medium' ? 'trung binh' : 'thap'}</span></td><td className="py-3 px-4 text-center">{call.summary.criticalMomentCount}</td><td className="py-3 px-4 text-center">{call.summary.modalityDisagreementCount > 0 && (<span className="text-amber-600">{call.summary.modalityDisagreementCount}</span>)}</td></tr>)))}</tbody></table></div></CardContent></Card>
-    </div>
-  )
+const groups = [{key:'modelCustomerEmotion',label:'Mô hình gốc'},{key:'customerEmotion',label:'Kết hợp sau QA'},{key:'humanCustomerEmotion',label:'Chỉ lượt QA chấm'}] as const
+const tile='rounded-xl border bg-white p-4'
+function Kpi({label,value,detail}:{label:string;value:string|number;detail?:string}) {return <div className={tile}><p className="text-xs text-slate-500">{label}</p><p className="text-2xl font-semibold tabular-nums">{value}</p>{detail&&<p className="mt-1 text-xs text-slate-500">{detail}</p>}</div>}
+export function AnalyticsPage(){
+ const [provenance,setProvenance]=useState<Provenance|''>('')
+ const [from,setFrom]=useState('');const [to,setTo]=useState('')
+ const [filter,setFilter]=useState<AnalyticsFilter>({})
+ const [formError,setFormError]=useState('')
+ const [group,setGroup]=useState<(typeof groups)[number]['key']>('modelCustomerEmotion')
+ const q=useQuery({queryKey:['analytics',filter],queryFn:({signal})=>getAnalytics(filter,signal),retry:false,refetchOnWindowFocus:false,refetchOnReconnect:false})
+ const apply=()=>{if(from&&to&&from>to){setFormError('Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.');return}setFormError('');setFilter({...(provenance?{provenance}:{}),...(from?{from}:{}),...(to?{to}:{})})}
+ return <div className="space-y-4"><div><h1 className="text-2xl font-semibold">Phân tích & độ tin cậy</h1><p className="text-sm text-slate-500">Dữ liệu đã lưu trên máy chủ. Không phải đánh giá accuracy trên tập TEST.</p></div><form onSubmit={e=>{e.preventDefault();apply()}} className="flex flex-wrap items-end gap-3 rounded-xl border bg-white p-4"><label className="text-xs">Nguồn dữ liệu<select value={provenance} onChange={e=>setProvenance(e.target.value as Provenance|'')} className="block rounded border p-2"><option value="">Tất cả</option><option value="real">Mô hình thật</option><option value="mock">Mô phỏng</option><option value="imported">Đã nhập</option></select></label><label className="text-xs">Từ ngày (UTC)<input type="date" value={from} onChange={e=>setFrom(e.target.value)} className="block rounded border p-2"/></label><label className="text-xs">Đến ngày (UTC)<input type="date" value={to} onChange={e=>setTo(e.target.value)} className="block rounded border p-2"/></label><Button type="submit">Áp dụng</Button><Button type="button" variant="outline" disabled={q.isFetching} onClick={()=>void q.refetch()}>Làm mới</Button>{formError&&<p role="alert">{formError}</p>}</form><div className="flex flex-wrap gap-3 text-xs"><a className="underline" href={analyticsCsvUrl(filter)}>Analytics CSV (nguồn + ngày)</a><a className="underline" href={reviewsCsvUrl({provenance:filter.provenance})}>Reviews CSV (chỉ nguồn)</a><a className="underline" href={feedbackJsonlUrl({provenance:filter.provenance})}>Feedback JSONL (chỉ nguồn; không phải gold labels)</a></div>{q.isPending?<p>Đang tải...</p>:q.isError?<p role="alert">{q.error.message}</p>:<AnalyticsBody data={q.data} group={group} onGroup={setGroup}/>}</div>
+}
+function AnalyticsBody({data:d,group,onGroup}:{data:AnalyticsResponse;group:(typeof groups)[number]['key'];onGroup:(g:(typeof groups)[number]['key'])=>void}){
+ const s=d.selective,m=d.modality,quality=d.modelQuality
+ return <><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><Kpi label="Tổng cuộc gọi" value={d.totals.calls} detail={`${d.totals.utterances} lượt thoại`}/><Kpi label="Cần chú ý" value={d.attentionTotal}/><Kpi label="AUTO_ACCEPT" value={formatPercent01(s.autoAcceptRate,1)} detail={`${s.autoAccept}/${s.decisionKnown} quyết định đã biết`}/><Kpi label="ABSTAIN" value={formatPercent01(s.abstainRate,1)} detail={`${s.abstain}/${s.decisionKnown}; ${s.emptyConformal} tập rỗng`}/></div><p className="text-xs text-slate-600">Nguồn: thật {d.provenance.real}, mock {d.provenance.mock}, nhập {d.provenance.imported}, chưa rõ {d.provenance.unknown}. {s.decisionUnknown} lượt chưa rõ quyết định; {s.unreviewedAbstain} ABSTAIN chưa xử lý. Mẫu số chọn lọc chỉ gồm quyết định đã biết.</p><div className="grid gap-4 xl:grid-cols-2"><section className={tile}><h2 className="font-semibold">Cảm xúc khách hàng · số lượt</h2><div className="my-3 flex flex-wrap gap-1">{groups.map(g=><button type="button" aria-pressed={group===g.key} className={`rounded px-2 py-1 text-xs ${group===g.key?'bg-slate-900 text-white':'bg-slate-100'}`} key={g.key} onClick={()=>onGroup(g.key)}>{g.label}</button>)}</div><div className="h-56"><ResponsiveContainer width="100%" height="100%"><BarChart data={EMOTIONS.map(e=>({emotion:EMOTION_LABEL_VI[e],count:d[group][e]}))}><CartesianGrid strokeDasharray="3 3" vertical={false}/><XAxis dataKey="emotion" tick={{fontSize:11}}/><YAxis allowDecimals={false}/><Tooltip/><Bar dataKey="count" name="Lượt thoại" fill="#2563eb" radius={[4,4,0,0]}/></BarChart></ResponsiveContainer></div><p className="text-xs text-slate-500">Ba tập lượt khác nhau; không so như cùng mẫu số. Mô hình gốc loại ABSTAIN; hybrid dùng verdict đã lưu khi có.</p></section><section className={tile}><h2 className="font-semibold">Ma trận OP × EMO</h2><p className="mb-3 text-xs text-slate-500">Hai kết luận độc lập của QA. Không suy ra vi phạm từ cảm xúc.</p><div className="overflow-auto"><table className="w-full text-xs"><thead><tr><th>OP / EMO</th>{EMO_STATUSES.map(e=><th key={e} className="p-2">{EMO_STATUS_LABEL_VI[e]}</th>)}</tr></thead><tbody>{OP_STATUSES.map(o=><tr key={o}><th className="p-2 text-left">{OP_STATUS_LABEL_VI[o]}</th>{EMO_STATUSES.map(e=>{const cell=d.assessments.opVsEmoMatrix.find(c=>c.opStatus===o&&c.emoStatus===e);return <td key={e} className="border p-3 text-center" style={{backgroundColor:cell&&cell.count>0?`rgba(37,99,235,${Math.min(.22,cell.count/Math.max(1,d.totals.calls)*.3)})`:undefined}}>{cell?.count??0}</td>})}</tr>)}</tbody></table></div></section></div><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><Kpi label="Tỷ lệ xác nhận QA" value={formatPercent01(quality.confirmationRate,1)} detail={`${quality.confirmed}/${quality.reviewed} lượt đã chấm`}/><Kpi label="Khớp nhãn mô hình" value={formatPercent01(quality.labelMatchRate,1)} detail={`${quality.labelMatches}/${quality.comparableReviewed} lượt so sánh được`}/><Kpi label="Bất đồng JSD" value={formatPercent01(m.jsdConflictRate,1)} detail={`${m.jsdConflicts}/${m.jsdAssessed} lượt đánh giá JSD`}/><Kpi label="Legacy / chưa rõ" value={`${m.legacyConflicts}/${m.legacyAssessed}`} detail={`${m.unknown} lượt chưa rõ; không gộp với JSD`}/></div><p className="text-xs text-slate-500">Khớp nhãn loại trừ {quality.editedInputReviews} lượt đã sửa đầu vào; không phải unbiased accuracy. Tỷ lệ xác nhận khác tỷ lệ khớp nhãn.</p><section className={tile}><h2 className="font-semibold">Hàng đợi ưu tiên ({d.attention.length}/{d.attentionTotal})</h2><div className="overflow-auto"><table className="w-full text-xs"><thead><tr>{['Cuộc gọi','Nguồn','Risk heuristic','Tiêu cực KH','Chờ QA'].map(h=><th key={h} className="p-2 text-left">{h}</th>)}</tr></thead><tbody>{d.attention.map(a=><tr key={a.id} className="border-t"><td className="p-2"><Link className="text-blue-700 underline" to={`/calls/${encodeURIComponent(a.id)}`}>{a.title}</Link></td><td>{a.provenance?PROVENANCE_LABEL_VI[a.provenance]:'N/A'}</td><td>{formatRiskScore(a.riskScore)}</td><td>{formatPercent01(a.negativeRatio,1)}</td><td>{a.unreviewedAbstainCount} ABSTAIN · {a.unreviewedEditedCount} sửa</td></tr>)}</tbody></table>{!d.attention.length&&<p className="p-3 text-slate-500">Không có cuộc gọi cần chú ý.</p>}</div></section><section className={tile}><h2 className="font-semibold">Audit gần đây</h2>{d.recentAuditLogs.map(a=><details className="border-t py-2 text-xs" key={a.id}><summary>{formatIsoDateShort(a.createdAt)} · {a.actor} · {getAuditActionLabelVi(a.action)} · {a.callId}</summary><pre className="whitespace-pre-wrap break-all">{formatAuditPayloadSafe(a.after)}</pre></details>)}{!d.recentAuditLogs.length&&<p>Chưa có lịch sử.</p>}</section></>
 }
