@@ -33,6 +33,7 @@ export interface StageEntry {
   endedAt?: string
   /** Measured in the inference process, absent for legacy responses and skipped stages. */
   inferenceMs?: number
+  workerJobId?: string
   detail?: string
 }
 

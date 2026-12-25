@@ -39,10 +39,27 @@ Công cụ chặn trùng cặp người duyệt và cuộc gọi, tách nhóm ng
 Các giới hạn mới ở Express đều tắt khi biến môi trường vắng mặt hoặc bằng 0. Nếu cần thử trên bản riêng, cấu hình số nguyên dương theo mức được phân bổ.
 
 - ISEMO_AUDIO_MINUTES_24H giới hạn tổng phút bản ghi đưa đi xử lý theo ID tài khoản trong cửa sổ 24 giờ. Đo tại máy web bằng FFprobe và FFmpeg trước khi gửi đi, làm tròn lên giây. Mỗi lần nhận việc, kể cả thử lại, được tính một lần, kể cả khi xử lý thất bại. Xóa cuộc gọi không hoàn lại phút. Nhập kết quả có sẵn không tiêu ngân sách inference. Tài khoản dùng chung tiêu cùng hạn mức.
-- ISEMO_MAX_ACTIVE_JOBS giới hạn số việc đang chờ và đang xử lý trong cùng DB, gồm tải lên, nhập và thử lại. Vượt giới hạn trả HTTP 429. Hai giới hạn trên không kiểm soát VRAM, thời gian sống của tiến trình GPU hoặc người gọi trực tiếp tới dịch vụ Python. Gói này không thay vòng đời worker hay cấu hình Cloudflare.
+- ISEMO_MAX_ACTIVE_JOBS giới hạn số việc đang chờ và đang xử lý trong cùng DB, gồm tải lên, nhập và thử lại. Vượt giới hạn trả HTTP 429. Hai giới hạn trên không kiểm soát VRAM, thời gian sống của tiến trình GPU hoặc người gọi trực tiếp tới dịch vụ Python. Chế độ cô lập worker được cấu hình riêng.
 
 ## Đọc chỉ số AI
 
 - Phạm vi tự nhận nhãn bằng số lượt AUTO_ACCEPT chia số lượt có quyết định AUTO_ACCEPT hoặc ABSTAIN. Các bản cũ thiếu quyết định được đếm riêng.
 - Tỷ lệ khác nhãn QA trên các lượt tự nhận chỉ xét những lượt có nhãn do QA đối chiếu và giữ nguyên lời thoại. Tử số là số nhãn khác dự đoán gốc. Nếu mẫu số bằng 0, chỉ số chưa xác định. Việc QA chủ động chọn mẫu có thể làm thay đổi tỷ lệ này.
 - Cờ xung đột là thông tin bổ sung. Giữ cờ do worker trả về. Khi thiếu cờ và có JSD, chỉ bật khi JSD lớn hơn 0,25. Cột thống kê JSD tính trực tiếp trên các lượt có giá trị JSD.
+
+## Tùy chọn cô lập tác vụ suy luận trên Linux
+
+Web lưu mã tác vụ vào nhật ký bước xử lý trước khi gửi multipart. Nếu web khởi động lại giữa chừng, mã này được giữ. Lỗi 502, 503 hoặc 504 khi phân tích không làm web tự gửi lại âm thanh. Lần bấm **Thử lại** trên tác vụ lỗi tạo mã mới và tính vào ngân sách mới. Model đã trả kết quả nhưng web làm mất phản hồi có thể cần xử lý lại thủ công.
+
+Chế độ cô lập mặc định tắt. Để kiểm tra với một bản worker riêng, có thể dùng cấu hình dưới đây. Khóa API vẫn phải được cấp theo cấu hình dịch vụ. Không dùng chung thư mục kiểm thử và thư mục vận hành.
+
+~~~bash
+export ISEMO_ALLOW_PATH_ENDPOINTS=0
+export ISEMO_WORKER_TIMEOUT_SEC=120
+export ISEMO_WORKER_JOB_DIR="$HOME/.local/state/isemotalk/worker-demo"
+~~~
+
+- Worker chỉ nhận tác vụ có X-Job-ID hợp lệ. Những tiến trình dùng cùng thư mục riêng trên cùng ổ cục bộ chia sẻ một khóa. Tác vụ trùng trả 409, worker bận trả 429. Lỗi quá hạn trả 504 sau khi tiến trình con bị dừng và thu hồi. Không tự khởi động lại cùng mã.
+- Thời hạn 1–179 giây bao gồm nạp mô hình trong tiến trình con, loại trừ thời gian tải tệp. Web đợi tối đa 180 giây cho toàn yêu cầu. Dành khoảng trống cho truyền dữ liệu. Chế độ này khởi động lại mô hình cho từng việc, cần đo chi phí khởi động lạnh và thử đúng máy trước khi bật với GPU.
+- Thư mục phải thuộc tài khoản chạy worker, quyền 0700. SQLite jobs.sqlite chỉ ghi mã, trạng thái, giờ bắt đầu và thời gian đã chạy. Giữ sổ mã nếu cần ngăn phát lại qua lần khởi động sau. Không dùng NFS để chia sẻ khóa.
+- Khóa chỉ giới hạn các tiến trình cùng tuân thủ cấu hình. Nó không áp hạn mức VRAM toàn máy, kiểm soát ứng dụng khác hoặc áp đặt giới hạn giữa nhiều máy. Không thay đổi thiết lập của máy dùng chung khi thử mã.

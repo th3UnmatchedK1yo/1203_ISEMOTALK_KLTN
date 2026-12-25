@@ -195,7 +195,7 @@ it('multipart pipeline persists remapped IDs and all v2 fields atomically; failu
     const id = queued(db)
     let calls = 0
     const client: InferenceClient = { health: unused, probe: unused, transcribe: unused, diarize: unused, emotion: unused,
-      analyze: async (req) => { calls++; assert.equal(req.agentChannel, 1); return mockAnalyze() } }
+      analyze: async (req) => { calls++; assert.equal(req.agentChannel, 1); assert.match(req.jobId!,/^[a-f0-9]{32}$/); return mockAnalyze() } }
     const pipe = new Pipeline(db, loadConfig({ inferenceTransport: 'multipart', inferenceUrl: 'http://localhost:8001' }), client)
     // Abort the second prediction update, after the first has already been written.
     db.exec("CREATE TRIGGER deny_second BEFORE UPDATE OF fu_emotion ON utterances WHEN NEW.id = 'u0002' BEGIN SELECT RAISE(ABORT,'second prediction blocked'); END")

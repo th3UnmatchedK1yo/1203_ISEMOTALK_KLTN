@@ -152,3 +152,25 @@ it('retries generic 503 but not explicit model_not_ready', async () => {
     assert.equal(calls, 1)
   } finally { globalThis.fetch = original }
 })
+
+it('does not replay an ambiguous worker failure and forwards the persisted job ID', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'isemo-one-post-'))
+  const file = path.join(dir, 'fixture.wav')
+  const original = globalThis.fetch
+  const jobId = 'a'.repeat(32)
+  let calls = 0
+  try {
+    writeFileSync(file, 'fixture')
+    globalThis.fetch = (async (_url, init) => {
+      calls++
+      assert.equal(new Headers(init?.headers).get('X-Job-ID'), jobId)
+      return new Response('{}', { status: 504 })
+    }) as typeof fetch
+    const client = new HttpInferenceClient('http://localhost:8001')
+    await assert.rejects(client.analyze({filePath: file, agentChannel: 0, jobId}), /504/)
+    assert.equal(calls, 1)
+  } finally {
+    globalThis.fetch = original
+    rmSync(dir, {recursive:true,force:true})
+  }
+})

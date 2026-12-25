@@ -78,6 +78,7 @@ export interface EmotionResult {
 }
 
 export interface AnalyzeRequest {
+  jobId?: string
   filePath: string
   fileName?: string
   mimeType?: string
@@ -247,10 +248,11 @@ export class HttpInferenceClient implements InferenceClient {
         if (req.utterances !== undefined) {
           form.append('utterances_json', JSON.stringify(req.utterances))
         }
-        return { headers: this.authHeaders(), body: form }
+        return { headers: this.authHeaders(req.jobId ? { 'X-Job-ID': req.jobId } : {}), body: form }
       },
       180_000,
-      1,
+      // A gateway failure is ambiguous. Never repeat an expensive POST automatically.
+      0,
     )
   }
 }

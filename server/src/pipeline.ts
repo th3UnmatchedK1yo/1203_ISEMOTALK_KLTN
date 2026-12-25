@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import fs from 'node:fs'
 import { type Config, useMultipartTransport } from './config'
@@ -167,6 +168,8 @@ export class Pipeline {
 
     const now = new Date().toISOString()
     const firstStage = pendingPre[0]
+    // Resume the same job after a restart. An explicit retry resets the failed stage.
+    firstStage.workerJobId ??= randomUUID().replaceAll('-', '')
     firstStage.state = 'running'
     firstStage.startedAt = now
     this.save(id, log, { stage: firstStage.stage })
@@ -176,6 +179,7 @@ export class Pipeline {
       const existing = row.source === 'transcript_import' ? repo.getUtterances(this.db, id) : []
       if (row.source === 'transcript_import' && !existing.length) throw new PipelineError('Transcript import has no utterances.')
       const res = await this.client.analyze({
+        jobId: firstStage.workerJobId,
         filePath: this.audioPath(row),
         fileName: row.audio_name ?? undefined,
         mimeType: row.audio_mime ?? undefined,

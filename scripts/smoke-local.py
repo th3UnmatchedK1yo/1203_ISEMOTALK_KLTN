@@ -62,6 +62,8 @@ def main():
             ISEMO_DIARIZATION="mock",
             ISEMO_SER="mock",
             ISEMO_API_KEY=key,
+            ISEMO_WORKER_TIMEOUT_SEC="60" if os.name == "posix" else "0",
+            ISEMO_WORKER_JOB_DIR=str(Path(tmp) / "private-jobs"),
             ISEMO_ALLOW_PATH_ENDPOINTS="0",
         )
         stack.enter_context(
@@ -118,6 +120,15 @@ def main():
         assert {"validate", "transcribe", "emotion"} <= {
             s["stage"] for s in detail["stageLog"] if s.get("inferenceMs", -1) >= 0
         }
+        if os.name == "posix":
+            job = detail["stageLog"][0]["workerJobId"]
+            duplicate = httpx.post(
+                worker + "/v1/analyze",
+                headers={"X-API-Key": key, "X-Job-ID": job},
+                files={"file": ("fixture.wav", audio.getvalue(), "audio/wav")},
+                trust_env=False,
+            )
+            assert duplicate.status_code == 409
         assert client.delete("/api/calls/" + cid).status_code == 403
         client.post("/api/auth/logout").raise_for_status()
         assert client.get("/api/calls").status_code == 401

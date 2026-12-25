@@ -17,6 +17,7 @@ from .adapters import build_asr, build_diarizer, build_ser
 from .adapters.base import ModelNotReady
 from .config import Settings
 from .service import InferenceService, PathNotAllowed
+from .worker_job import analyze_isolated, JobError, validate_id
 
 
 class PathBody(BaseModel):
@@ -69,6 +70,10 @@ def create_app(settings: Optional[Settings] = None, service: Optional[InferenceS
             return JSONResponse(status_code=403, content={"detail": "Local path endpoints are disabled."})
         return await call_next(request)
 
+    @app.exception_handler(JobError)
+    async def _job_error(_: Request, e: JobError):
+        return JSONResponse(status_code=e.status, content={"detail": {"code": e.code, "message": str(e)}})
+
     @app.exception_handler(ModelNotReady)
     async def _not_ready(_: Request, e: ModelNotReady):
         return JSONResponse(status_code=503, content={"detail": {"code": "model_not_ready", "message": str(e)}})
@@ -91,6 +96,7 @@ def create_app(settings: Optional[Settings] = None, service: Optional[InferenceS
 
     @app.post("/v1/analyze")
     async def analyze(
+        request: Request,
         file: UploadFile = File(...),
         agent_channel: int = Form(0),
         utterances_json: Optional[str] = Form(None),
@@ -99,6 +105,9 @@ def create_app(settings: Optional[Settings] = None, service: Optional[InferenceS
             raise HTTPException(status_code=422, detail="agent_channel phải là 0 hoặc 1.")
         tmp_path: Optional[str] = None
         try:
+            job_id = request.headers.get("x-job-id")
+            if settings.worker_timeout_sec:
+                validate_id(job_id)
             overrides = None
             if utterances_json is not None:
                 if len(utterances_json) > 2_000_000:
@@ -135,6 +144,8 @@ def create_app(settings: Optional[Settings] = None, service: Optional[InferenceS
                     tmp.write(chunk)
             if not size:
                 raise HTTPException(status_code=400, detail="Empty audio upload.")
+            if settings.worker_timeout_sec:
+                return await run_in_threadpool(analyze_isolated, settings, tmp_path, agent_channel, overrides, job_id)
             return await run_in_threadpool(svc.analyze_file, tmp_path, agent_channel=agent_channel, utterances_override=overrides, allow_external=True)
         finally:
             await file.close()

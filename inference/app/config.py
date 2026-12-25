@@ -45,6 +45,8 @@ class Settings:
     lac_qhat: float = 0.78
     allow_path_endpoints: bool = True
     max_upload_bytes: int = 300 * 1024 * 1024
+    worker_timeout_sec: int = 0
+    worker_job_dir: str = ""
     max_duration_sec: float = 3 * 60 * 60
 
     def __post_init__(self) -> None:
@@ -55,6 +57,11 @@ class Settings:
                 raise ValueError(f"Invalid {name}: {value}")
         if self.max_upload_bytes <= 0 or not math.isfinite(self.max_duration_sec) or self.max_duration_sec <= 0:
             raise ValueError("Invalid upload/duration limit")
+        if self.worker_timeout_sec:
+            if not 0 < self.worker_timeout_sec < 180 or os.name != "posix":
+                raise ValueError("Isolated jobs require POSIX and a worker deadline below the HTTP timeout")
+            if self.allow_path_endpoints or not Path(self.worker_job_dir).is_absolute():
+                raise ValueError("Isolated jobs require multipart-only mode and a private absolute job directory")
         if not self.allow_path_endpoints and not self.api_key:
             raise ValueError("Remote mode requires an API key")
 
@@ -81,5 +88,7 @@ class Settings:
             lac_qhat=float(_env("LAC_QHAT", "0.78")),  # mock only until calibrated bundle exists
             allow_path_endpoints=_env("ALLOW_PATH_ENDPOINTS", "1").lower() in ("1", "true", "yes"),
             max_upload_bytes=int(_env("MAX_UPLOAD_MB", "300")) * 1024 * 1024,
+            worker_timeout_sec=int(_env("WORKER_TIMEOUT_SEC", "0")),
+            worker_job_dir=_env("WORKER_JOB_DIR"),
             max_duration_sec=float(_env("MAX_DURATION_SEC", "10800")),
         )
