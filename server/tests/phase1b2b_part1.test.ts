@@ -106,12 +106,13 @@ it('separates confirmation actions from label matching and excludes edited input
   assert.equal(q.reviewed, 3); assert.equal(q.confirmationRate, 1/3); assert.equal(q.comparableReviewed, 2); assert.equal(q.labelMatchRate, 0.5); assert.equal(q.editedInputReviews, 1)
   assert.deepEqual(q.topCorrections, [{ from: 'angry', to: 'sad', count: 1 }])
 }))
-it('does not manufacture negative ratio for all abstain and keeps legacy reviewed unresolved in attention', () => withDb(db => {
+it('does not manufacture negative ratio for all abstain and keeps legacy reviewed unresolved in label queue', () => withDb(db => {
   ready(db, 'CALL-0001', [abstain()]); repo.updateCall(db, 'CALL-0001', { reviewStatus: 'reviewed' })
   const a = buildAnalytics(db, {})
-  assert.equal(a.finalCustomerNegativeRatio, null); assert.equal(a.attention[0].negativeRatio, null); assert.equal(a.review.reviewed, 0); assert.equal(a.inconsistentReviewed, 1)
+  assert.equal(a.finalCustomerNegativeRatio, null); assert.equal(a.labelQueue[0].negativeRatio, null); assert.equal(a.review.reviewed, 0); assert.equal(a.inconsistentReviewed, 1)
   assert.equal(repo.getCallDetail(db, 'CALL-0001')!.negativeRatio, null)
   assert.equal(a.attentionTotal, repo.listCalls(db, { attention: true }).total)
+  assert.equal(a.labelQueueTotal, repo.listCalls(db, { labels: true }).total)
 }))
 it('distinguishes JSD-assessed and legacy conflict from unavailable modal evidence', () => withDb(db => {
   ready(db, 'CALL-0001', [accept({ lexical: neutral, jsdCrossModal: 0.3, conflictAlert: true }),
@@ -139,7 +140,7 @@ it('feedback JSONL exports reviewed labels only and preserves model evidence and
 it('CSV reports contain vectors, full precision, null-safe fields, and formula-injection protection', () => withDb(db => {
   ready(db, 'CALL-0001', [abstain({ text: '  =1+1', start: 0.001, end: 3.123456, abstainReason: 'CONFORMAL_EMPTY' })])
   const csv = exportReviewsCsv(db, ['CALL-0001'])
-  assert.equal(csv.charCodeAt(0), 0xfeff); assert.match(csv, /acoustic_probs,lexical_probs,fused_probs/); assert.match(csv, /0\.001,3\.123456/); assert.match(csv, /'  =1\+1/)
+  assert.equal(csv.charCodeAt(0), 0xfeff); assert.match(csv, /acoustic_probs,lexical_probs,fused_probs/); assert.match(csv, /0\.001,3\.123456/); assert.match(csv, /' {2}=1\+1/)
   const row = parseUtteranceFile(Buffer.from(csv), 'review.csv', true).utterances[0]
   assert.deepEqual(row.fused?.probs, angry.probs); assert.deepEqual(row.conformalSet, []); assert.equal(row.conflictAlert, false)
   assert.match(exportAnalyticsCsv(db, {}), /decision_known/)

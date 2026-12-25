@@ -145,15 +145,15 @@ describe('Phase 1B-2B API integration: Contract v2, round-trip, review routing, 
     expect(dirs).toHaveLength(0)
   })
 
-  it('blocks complete=true with 409 unresolved_review + utteranceIds, persists OP/EMO + audit logs, and exports feedback.jsonl', async () => {
+  it('blocks incomplete OP/EMO with 409, persists OP/EMO + audit logs, and exports feedback.jsonl', async () => {
     const id = await importV2()
     const call = (await t.api.get(`/api/calls/${id}`)).body
     expect(call.dominantEmotion).toBeNull()
 
     const blocked = await t.api.put(`/api/calls/${id}/review`).send({ baseVersion: call.version, complete: true })
     expect(blocked.status).toBe(409)
-    expect(blocked.body.code).toBe('unresolved_review')
-    expect(blocked.body.utteranceIds).toEqual([call.utterances[1].id, call.utterances[2].id])
+    expect(blocked.body.code).toBe('incomplete_assessment')
+    expect(blocked.body.error).toMatch(/OP.*EMO/)
 
     const resolved = await t.api.put(`/api/calls/${id}/review`).send({
       baseVersion: call.version,
@@ -200,14 +200,16 @@ describe('Phase 1B-2B API integration: Contract v2, round-trip, review routing, 
     const call = (await t.api.get(`/api/calls/${id}`)).body
 
     const analytics = (await t.api.get('/api/analytics')).body
-    expect(analytics.attention).toHaveLength(1)
-    expect(analytics.attention[0].negativeRatio).toBeNull()
+    expect(analytics.attention).toHaveLength(0)
+    expect(analytics.labelQueue).toHaveLength(1)
+    expect(analytics.labelQueue[0].negativeRatio).toBeNull()
     expect(analytics.selective).toMatchObject({ autoAccept: 1, abstain: 2, emptyConformal: 1 })
 
     // Repo filter bindings
     expect((await t.api.get('/api/calls?abstain=1')).body.total).toBe(1)
     expect((await t.api.get('/api/calls?conflict=1')).body.total).toBe(1)
-    expect((await t.api.get('/api/calls?attention=1')).body.total).toBe(1)
+    expect((await t.api.get('/api/calls?attention=1')).body.total).toBe(0)
+    expect((await t.api.get('/api/calls?labels=1')).body.total).toBe(1)
     expect((await t.api.get('/api/calls?opStatus=unassessed')).body.total).toBe(1)
     expect((await t.api.get('/api/calls?opStatus=compliant')).body.total).toBe(0)
 
@@ -287,4 +289,18 @@ describe('Phase 1B-2B API integration: Contract v2, round-trip, review routing, 
     expect((await t.api.get(`/api/calls/${id}`)).status).toBe(200)
   })
 
+})
+it('persists call-level QA over HTTP without turning an abstention into training feedback', async () => {
+  const id = await importV2()
+  const call=(await t.api.get(`/api/calls/${id}`)).body
+  const res=await t.api.put(`/api/calls/${id}/review`).send({
+    baseVersion:call.version,opStatus:'compliant',emoStatus:'confirmed_calm',complete:true,
+  })
+  expect(res.status).toBe(200)
+  expect(res.body).toMatchObject({reviewStatus:'reviewed',unreviewedAbstainCount:2})
+  expect(res.body.utterances[1].review.decision).toBeNull()
+  const a=(await t.api.get('/api/analytics')).body
+  expect(a).toMatchObject({attentionTotal:0, labelQueueTotal:1, review:{reviewed:1}, modelQuality:{reviewed:0}})
+  expect((await t.api.get('/api/calls?attention=1')).body.total).toBe(0)
+  expect((await t.api.get('/api/calls?labels=1')).body.total).toBe(1)
 })

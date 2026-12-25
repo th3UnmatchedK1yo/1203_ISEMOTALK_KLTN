@@ -166,7 +166,7 @@ describe('review workflow', () => {
     expect(saved.body.moments.find((m: { id: string }) => m.id === momentId)).toMatchObject({ relevance: true, note: 'Đúng' })
     expect(saved.body.reviewedCount).toBe(2)
 
-    const done = await t.api.put(`/api/calls/${id}/review`).send({ baseVersion: saved.body.version, complete: true, overallNote: 'Xong' })
+    const done = await t.api.put(`/api/calls/${id}/review`).send({ baseVersion: saved.body.version, complete: true, opStatus: 'compliant', emoStatus: 'customer_frustrated', overallNote: 'Xong' })
     expect(done.body.reviewStatus).toBe('reviewed')
     expect(done.body.overallNote).toBe('Xong')
     ;({ body: call } = await t.api.get(`/api/calls/${id}`))

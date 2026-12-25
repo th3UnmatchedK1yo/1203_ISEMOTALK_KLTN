@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import importlib.util
 import threading
-from typing import Optional
 
 import numpy as np
 

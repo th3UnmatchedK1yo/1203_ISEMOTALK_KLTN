@@ -1,0 +1,5 @@
+-r requirements-core.txt
+# Install the CPU torch wheel separately for the tensor contract tests.
+httpx==0.28.1
+pytest==9.2.0
+ruff==0.17.8

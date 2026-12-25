@@ -1,3 +1,5 @@
+import { type Sheet } from '../../shared/workflow'
+import type { FollowUp } from '../../shared/qaCompletion'
 import type { DB } from './db'
 import {
   type Agreement,
@@ -22,6 +24,7 @@ import {
   computeAgreement,
   derive,
   detectMoments,
+  negativeDurations,
 } from './domain'
 import type { EmotionPredictionItem } from './inference/client'
 
@@ -47,6 +50,10 @@ export interface CallListItem {
   abstainCount: number
   conflictCount: number
   unreviewedAbstainCount: number
+  pendingLabelCount: number
+  hasCustomer: boolean
+  hasSheet: boolean
+  followUp: FollowUp | null
   reviewStatus: ReviewStatus
   opStatus: OpStatus
   emoStatus: EmoStatus
@@ -62,6 +69,8 @@ export interface MomentDto extends Moment {
 }
 
 export interface CallDetail extends CallListItem {
+  sheet: Sheet | null
+  negativeDurations: ReturnType<typeof negativeDurations>
   agentChannel: number
   channels: number | null
   speakerSource: SpeakerSource | null
@@ -191,13 +200,16 @@ function mapListItem(r: Row): CallListItem {
     priority: r.priority,
     riskScore: r.risk_score ?? null,
     dominantEmotion: r.dominant_emotion ?? null,
-    negativeRatio: r.dominant_emotion == null ? null : r.negative_ratio,
+    negativeRatio: r.customer_model_seconds > 0 ? r.negative_ratio : null,
     momentCount: r.moment_count,
     disagreementCount: r.disagreement_count,
     abstainCount: r.abstain_count ?? 0,
     conflictCount: r.conflict_count ?? 0,
     unreviewedAbstainCount: r.unreviewed_abstain_count ?? 0,
-    reviewStatus: r.review_status,
+    pendingLabelCount: r.pending_label_count ?? 0,
+    hasSheet: !!r.case_sheet, hasCustomer: !!r.has_customer,
+    followUp: parseJson<FollowUp>(r.follow_up),
+    reviewStatus: r.effective_review_status,
     opStatus: (r.op_status as OpStatus) ?? 'unassessed',
     emoStatus: (r.emo_status as EmoStatus) ?? 'unassessed',
     hasAudio: !!r.audio_file,
@@ -207,17 +219,28 @@ function mapListItem(r: Row): CallListItem {
   }
 }
 
-const UNREVIEWED_ABSTAIN_EXISTS =
-  "EXISTS (SELECT 1 FROM utterances u WHERE u.call_id = c.id AND u.decision = 'ABSTAIN' AND u.review_decision IS NULL)"
-const UNREVIEWED_EDIT_EXISTS =
-  "EXISTS (SELECT 1 FROM utterances u WHERE u.call_id = c.id AND u.fu_emotion IS NOT NULL AND u.orig_text IS NOT NULL AND u.text != u.orig_text AND u.review_decision IS NULL)"
-const UNREVIEWED_CONFLICT_EXISTS =
-  "EXISTS (SELECT 1 FROM utterances u WHERE u.call_id = c.id AND u.conflict_alert = 1 AND u.review_decision IS NULL)"
-// Unresolved abstentions/edited transcript evidence must remain visible even if an old client marked the call complete.
-const ATTENTION_SQL = `c.status = 'ready' AND ((c.review_status != 'reviewed' AND c.priority = 'high') OR ${UNREVIEWED_ABSTAIN_EXISTS} OR ${UNREVIEWED_EDIT_EXISTS})`
+// Legacy completions lacking a call-level assessment remain recoverable, without
+// overwriting the stored decision, timestamp, model evidence or audit history.
+export const EFFECTIVE_REVIEW_SQL = `CASE WHEN c.review_status='reviewed'
+  AND (c.op_status='unassessed' OR c.emo_status='unassessed') THEN 'in_progress' ELSE c.review_status END`
+export const ATTENTION_SQL = `c.status = 'ready' AND (${EFFECTIVE_REVIEW_SQL}) <> 'reviewed'
+  AND (c.priority = 'high' OR c.op_status = 'violation' OR c.emo_status = 'escalated_risk')`
+
+// Count affected turns once, even when a conflict coincides with abstention or an edit.
+const PENDING_LABEL_SQL = `u.call_id=c.id AND u.review_decision IS NULL AND (
+  u.decision='ABSTAIN' OR (u.fu_emotion IS NOT NULL AND u.orig_text IS NOT NULL AND u.orig_text!=u.text)
+  OR (u.ac_emotion IS NOT NULL AND u.lx_emotion IS NOT NULL AND
+    COALESCE(u.conflict_alert, u.jsd_cross_modal>=0.25,
+      u.agreement='conflict' AND u.decision IS NULL AND u.metadata_status IS NULL
+      AND MAX(u.ac_conf,u.lx_conf)>=0.6)))`
+const LABEL_QUEUE_SQL = `c.status='ready' AND EXISTS (SELECT 1 FROM utterances u WHERE ${PENDING_LABEL_SQL})`
+export const QUEUE_SELECT = `(${EFFECTIVE_REVIEW_SQL}) AS effective_review_status,
+    (${ATTENTION_SQL}) AS business_attention,
+    (SELECT COUNT(*) FROM utterances u WHERE ${PENDING_LABEL_SQL}) AS pending_label_count`
 
 const LIST_SELECT = `
-  SELECT c.*,
+  SELECT c.*, ${QUEUE_SELECT},
+    EXISTS(SELECT 1 FROM utterances u WHERE u.call_id = c.id AND u.speaker='customer') AS has_customer,
     (SELECT COUNT(*) FROM utterances u WHERE u.call_id = c.id) AS utt_count,
     (SELECT COUNT(*) FROM utterances u WHERE u.call_id = c.id AND u.review_decision IS NOT NULL) AS reviewed_count,
     (SELECT COUNT(*) FROM utterances u WHERE u.call_id = c.id AND u.decision = 'ABSTAIN' AND u.review_decision IS NULL) AS unreviewed_abstain_count
@@ -233,6 +256,8 @@ export interface ListQuery {
   opStatus?: string
   emoStatus?: string
   attention?: boolean
+  labels?: boolean
+  followUp?: boolean
   abstain?: boolean
   conflict?: boolean
   sort?: string
@@ -245,13 +270,15 @@ const SORTS: Record<string, string> = {
   date: 'c.call_date',
   title: 'c.title COLLATE NOCASE',
   duration: 'c.duration',
-  negative: 'c.negative_ratio',
+  negative: 'CASE WHEN c.customer_model_seconds > 0 THEN c.negative_ratio END',
   moments: 'c.moment_count',
-  risk: 'COALESCE(c.risk_score, -1)',
+  risk: 'c.risk_score',
+  pending: 'pending_label_count',
+  due: "NULLIF(json_extract(c.follow_up, '$.due'), '')",
   abstain: 'c.abstain_count',
   conflict: 'c.conflict_count',
-  priority: "CASE c.priority WHEN 'high' THEN 3 WHEN 'medium' THEN 2 ELSE 1 END",
-  review: "CASE c.review_status WHEN 'unreviewed' THEN 1 WHEN 'in_progress' THEN 2 ELSE 3 END",
+  priority: "CASE c.priority WHEN 'high' THEN 3 WHEN 'medium' THEN 2 WHEN 'low' THEN 1 END",
+  review: `CASE (${EFFECTIVE_REVIEW_SQL}) WHEN 'unreviewed' THEN 1 WHEN 'in_progress' THEN 2 ELSE 3 END`,
   status: "CASE c.status WHEN 'failed' THEN 1 WHEN 'processing' THEN 2 WHEN 'queued' THEN 3 ELSE 4 END",
 }
 
@@ -264,26 +291,28 @@ export function listCalls(db: DB, q: ListQuery) {
     args.push(like, like, like, like)
   }
   if (q.priority) (where.push('c.priority = ?'), args.push(q.priority))
-  if (q.review) (where.push('c.review_status = ?'), args.push(q.review))
+  if (q.review) (where.push(`(${EFFECTIVE_REVIEW_SQL}) = ?`), args.push(q.review))
   if (q.status) (where.push('c.status = ?'), args.push(q.status))
   if (q.provenance) (where.push('c.provenance = ?'), args.push(q.provenance))
   if (q.source) (where.push('c.source = ?'), args.push(q.source))
   if (q.opStatus) (where.push('c.op_status = ?'), args.push(q.opStatus))
   if (q.emoStatus) (where.push('c.emo_status = ?'), args.push(q.emoStatus))
   if (q.attention) where.push(ATTENTION_SQL)
+  if (q.labels) where.push(LABEL_QUEUE_SQL)
+  if (q.followUp) where.push("c.status='ready' AND c.follow_up IS NOT NULL AND json_extract(c.follow_up, '$.outcome')=''")
   if (q.abstain) where.push("EXISTS (SELECT 1 FROM utterances u WHERE u.call_id = c.id AND u.decision = 'ABSTAIN')")
   if (q.conflict) where.push('c.conflict_count > 0')
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : ''
 
-  const sortKey = q.sort ?? 'date'
+  const sortKey = q.sort ?? (q.followUp ? 'due' : q.attention ? 'risk' : q.labels ? 'pending' : 'date')
   const sortExpr = Object.hasOwn(SORTS, sortKey) ? SORTS[sortKey] : SORTS.date
-  const dir = q.dir === 'asc' ? 'ASC' : 'DESC'
+  const dir = q.dir === 'asc' || (!q.dir && sortKey === 'due') ? 'ASC' : 'DESC'
   const pageSize = Math.min(Math.max(Number.isSafeInteger(q.pageSize) ? q.pageSize! : 15, 1), 100)
   const page = Math.min(Math.max(Number.isSafeInteger(q.page) ? q.page! : 1, 1), 1_000_000)
 
   const total = (db.prepare(`SELECT COUNT(*) AS n FROM calls c ${whereSql}`).get(...args) as Row).n as number
   const rows = db
-    .prepare(`${LIST_SELECT} ${whereSql} ORDER BY ${sortExpr} ${dir}, c.call_date DESC, c.id DESC LIMIT ? OFFSET ?`)
+    .prepare(`${LIST_SELECT} ${whereSql} ORDER BY ${sortExpr} ${dir} NULLS LAST, c.call_date DESC, c.id DESC LIMIT ? OFFSET ?`)
     .all(...args, pageSize, (page - 1) * pageSize) as Row[]
 
   const counts = db
@@ -292,7 +321,7 @@ export function listCalls(db: DB, q: ListQuery) {
         SUM(CASE WHEN ${ATTENTION_SQL} THEN 1 ELSE 0 END) AS attention,
         SUM(CASE WHEN c.status IN ('queued','processing') THEN 1 ELSE 0 END) AS processing,
         SUM(CASE WHEN c.status = 'failed' THEN 1 ELSE 0 END) AS failed,
-        SUM(CASE WHEN c.status = 'ready' AND (${UNREVIEWED_ABSTAIN_EXISTS} OR ${UNREVIEWED_CONFLICT_EXISTS}) THEN 1 ELSE 0 END) AS needsUncertaintyReview
+        SUM(CASE WHEN ${LABEL_QUEUE_SQL} THEN 1 ELSE 0 END) AS needsUncertaintyReview
        FROM calls c`,
     )
     .get() as Row
@@ -359,6 +388,8 @@ export function getCallDetail(db: DB, id: string): CallDetail | null {
   })
   return {
     ...mapListItem(r),
+    sheet: parseJson<Sheet>(r.case_sheet),
+    negativeDurations: negativeDurations(utterances),
     agentChannel: r.agent_channel,
     channels: r.channels ?? null,
     speakerSource: r.speaker_source ?? null,
@@ -368,7 +399,7 @@ export function getCallDetail(db: DB, id: string): CallDetail | null {
     stageLog: JSON.parse(r.stage_log) as StageEntry[],
     attempts: r.attempts,
     overallNote: r.overall_note,
-    reviewedAt: r.reviewed_at ?? null,
+    reviewedAt: r.effective_review_status === 'reviewed' ? r.reviewed_at ?? null : null,
     version: r.version,
     avgConfidence: r.avg_confidence ?? null,
     escalationCount: r.escalation_count,
@@ -419,7 +450,7 @@ const COLUMNS: Record<string, string> = {
   status: 'status', stage: 'stage', progress: 'progress', error: 'error', attempts: 'attempts',
   stageLog: 'stage_log', duration: 'duration', peaks: 'peaks', channels: 'channels',
   provenance: 'provenance', speakerSource: 'speaker_source', reviewStatus: 'review_status',
-  opStatus: 'op_status', emoStatus: 'emo_status', overallNote: 'overall_note',
+  opStatus: 'op_status', emoStatus: 'emo_status', overallNote: 'overall_note', followUp: 'follow_up', sheet:'case_sheet',
   reviewedAt: 'reviewed_at', version: 'version', agentChannel: 'agent_channel',
 }
 
@@ -535,18 +566,19 @@ export function setPredictions(db: DB, callId: string, preds: Record<string, Emo
   else db.transaction(run)()
 }
 
-export function refreshDerived(db: DB, callId: string): CallDerived {
+export function refreshDerived(db: DB, callId: string, preserveTimestamp = false): CallDerived {
   const d = derive(getUtterances(db, callId))
   db.prepare(
     `UPDATE calls SET
-       priority=?, risk_score=?, dominant_emotion=?, negative_ratio=?,
+       priority=?, risk_score=?, dominant_emotion=?, negative_ratio=?, customer_model_seconds=?,
        moment_count=?, escalation_count=?, recovery_count=?, disagreement_count=?,
-       abstain_count=?, conflict_count=?, avg_confidence=?, updated_at=?
+       abstain_count=?, conflict_count=?, avg_confidence=?, updated_at=COALESCE(?,updated_at)
      WHERE id=?`,
   ).run(
-    d.priority, d.riskScore, d.dominantEmotion, d.negativeRatio,
+    // Existing negative_ratio is NOT NULL. The explicit denominator distinguishes N/A from 0%.
+    d.priority, d.riskScore, d.dominantEmotion, d.negativeRatio ?? 0, d.customerModelSeconds,
     d.momentCount, d.escalationCount, d.recoveryCount, d.disagreementCount,
-    d.abstainCount, d.conflictCount, d.avgConfidence, new Date().toISOString(), callId,
+    d.abstainCount, d.conflictCount, d.avgConfidence, preserveTimestamp ? null : new Date().toISOString(), callId,
   )
   return d
 }

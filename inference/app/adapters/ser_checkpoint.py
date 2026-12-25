@@ -62,6 +62,8 @@ class CheckpointSer:
         self.allow_unverified = allow_unverified
         self._model = None
         self._accepts_asr_conf = False
+        self._accepts_quality_cache = False
+        self._accepts_log_word_count = False
         self._labels: list[str] = list(EMOTIONS)
         self._lock = threading.Lock()
 
@@ -109,6 +111,8 @@ class CheckpointSer:
         self._accepts_asr_conf = "asr_conf" in sig.parameters or any(
             p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
         )
+        self._accepts_quality_cache = all(k in sig.parameters for k in ("low_conf_ratio", "audio_feature", "clip_sha256"))
+        self._accepts_log_word_count = "asr_log_word_count" in sig.parameters
         labels = [str(x).lower() for x in cfg.get("label_order", cfg.get("labels", EMOTIONS))]
         if sorted(labels) != sorted(EMOTIONS):
             raise ModelNotReady(f"labels phải là hoán vị của {list(EMOTIONS)}, nhận được {labels}.")
@@ -141,7 +145,12 @@ class CheckpointSer:
             for it in items:
                 try:
                     wave = audio(it.start, it.end, it.speaker)
-                    if self._accepts_asr_conf:
+                    if self._accepts_quality_cache:
+                        res = model.predict(wave, it.text, it.speaker, asr_conf=it.asr_conf,
+                                            low_conf_ratio=it.low_conf_ratio, audio_feature=it.audio_feature,
+                                            clip_sha256=it.clip_sha256,
+                                            **({"asr_log_word_count": it.asr_log_word_count} if self._accepts_log_word_count else {}))
+                    elif self._accepts_asr_conf:
                         res = model.predict(wave, it.text, it.speaker, asr_conf=it.asr_conf)
                     else:
                         res = model.predict(wave, it.text, it.speaker)
@@ -163,6 +172,8 @@ class CheckpointSer:
                         )
                         if k in res
                     }
+                    if self.factory == "app.adapters.ra_alser_v2_2:load_ra_alser_v2_2" and "conflict_alert" in res:
+                        extra["conflict_alert"] = res["conflict_alert"]
                     outputs.append(SerOutput(fused=fused, acoustic=ac, lexical=lx, extra=extra))
                 except ModelNotReady:
                     raise

@@ -77,3 +77,14 @@ describe('2C-2 Part 1 — native React static rendering', () => {
     assert.match(html,/Tới mốc lượt/)
   })
 })
+
+it('offers bounded playback as well as continuing into context only for calls with audio', () => {
+  const u=utterance()
+  const html=renderToStaticMarkup(createElement(EvidenceInspector, {
+    utterance:u,snapshotUtterance:u,provenance:'imported',noteInput:'',hasAudio:true,
+    onPatchUtterance:()=>{},onSeekUtterance:()=>{},
+  }))
+  assert.match(html,/Nghe đoạn/)
+  assert.match(html,/Nghe tiếp/)
+  assert.doesNotMatch(renderEvidence(u),/Nghe đoạn|Nghe tiếp/)
+})

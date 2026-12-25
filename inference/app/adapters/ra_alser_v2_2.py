@@ -23,7 +23,7 @@ import numpy as np
 import torch
 from torch import nn
 
-from .base import EMOTIONS, ModelNotReady, Segment, Status
+from .base import EMOTIONS, ModelNotReady, Segment, Status, slice_bounds
 
 SR = 16000
 EPS = 1e-12
@@ -102,22 +102,22 @@ def mask_pool(states: tuple[torch.Tensor, ...], durations: list[float]) -> torch
 
 
 def _softmax(z: np.ndarray) -> np.ndarray:
-    a = z.astype(np.float64)
+    a = np.asarray(z, dtype=np.float32)
     a = a - np.max(a, axis=-1, keepdims=True)
     e = np.exp(a)
     return e / np.sum(e, axis=-1, keepdims=True)
 
 
 def _entropy_norm(p: np.ndarray) -> float:
-    pc = np.clip(p, EPS, 1.0)
-    return float(-np.sum(pc * np.log(pc)) / math.log(len(pc)))
+    p = np.asarray(p, dtype=np.float64)
+    return float(-np.sum(p * np.log(np.clip(p, EPS, 1.0))) / np.log(len(p)))
 
 
 def _jsd_base2(pa: np.ndarray, pt: np.ndarray) -> float:
-    a = np.clip(pa, EPS, 1.0)
-    t = np.clip(pt, EPS, 1.0)
-    m = 0.5 * (a + t)
-    d = 0.5 * float(np.sum(a * np.log2(a / m)) + np.sum(t * np.log2(t / m)))
+    a = np.asarray(pa, dtype=np.float32)
+    t = np.asarray(pt, dtype=np.float32)
+    m = np.clip((a + t) / 2, EPS, 1.0)
+    d = 0.5 * float(np.sum(a * np.log2(np.clip(a, EPS, 1.0) / m) + t * np.log2(np.clip(t, EPS, 1.0) / m)))
     return float(np.clip(d, 0.0, 1.0))
 
 
@@ -216,6 +216,8 @@ def get_shared_phowhisper(
             .to(device)
             .eval()
         )
+        if model.config.encoder_layers != 6 or model.config.d_model != 512:
+            raise ModelNotReady("Unexpected frozen PhoWhisper architecture")
         _PW_CACHE[key] = (processor, model)
         return (processor, model), device
 
@@ -262,6 +264,26 @@ def verify_frozen_bundle_dir(bundle_dir: Path) -> tuple[bool, str]:
         return False, f"Invalid bundle: {type(e).__name__}"
 
 
+def clip_digest(wave: np.ndarray) -> str:
+    return hashlib.sha256(np.ascontiguousarray(wave, dtype=np.float32).tobytes()).hexdigest()
+
+
+def token_quality(lp: np.ndarray) -> tuple[Optional[float], Optional[float]]:
+    if not len(lp):
+        return None, None
+    if not np.all(np.isfinite(lp)):
+        raise ModelNotReady("Nonfinite lexical token log probabilities")
+    return float(np.exp(min(0.0, lp.mean()))), float(np.mean(lp < math.log(0.5)))
+
+
+def checked_pooled_feature(wave: np.ndarray, feature: np.ndarray, digest: Optional[str]) -> np.ndarray:
+    clip = np.asarray(wave, dtype=np.float32).reshape(-1)[:30 * SR]
+    arr = np.asarray(feature, dtype=np.float32)
+    if arr.shape != (7, 1024) or not np.all(np.isfinite(arr)) or digest != clip_digest(clip):
+        raise ModelNotReady("Cached ASR feature does not match exact SER clip")
+    return arr
+
+
 class SharedPhoWhisperAsr:
     """Real Vietnamese ASR using pinned PhoWhisper-base + RMS hangover VAD + token confidence."""
 
@@ -288,9 +310,17 @@ class SharedPhoWhisperAsr:
         if sample_rate != SR:
             raise ValueError(f"Expected {SR} Hz mono audio, got {sample_rate}")
         spans = rms_hangover_vad(wave, sample_rate=SR)
+        return self.transcribe_spans(wave, sample_rate, duration, spans)
+
+    @torch.inference_mode()
+    def transcribe_spans(self, wave: np.ndarray, sample_rate: int, duration: float, spans: list[tuple[float, float]]) -> list[Segment]:
+        """Decode supplied exact DEV spans, or VAD spans from transcribe()."""
+        if sample_rate != SR:
+            raise ValueError("Unexpected sample rate")
         if not spans:
             return []
-
+        if any(not 0 <= s < e <= duration + 0.001 or e - s > 30.001 for s, e in spans):
+            raise ModelNotReady("Invalid ASR clip bounds")
         with self._lock:
             (processor, pw), device = get_shared_phowhisper(self.repo, self.revision, self.device_pref)
             dtype = next(pw.parameters()).dtype
@@ -303,8 +333,9 @@ class SharedPhoWhisperAsr:
             for st_idx in range(0, len(spans), batch_size):
                 batch_spans = spans[st_idx : st_idx + batch_size]
                 clips = [
-                    np.asarray(wave[int(s * SR) : max(int(s * SR) + 1, int(e * SR))], dtype=np.float32)[: 30 * SR]
+                    np.asarray(wave[i0:i1], dtype=np.float32)[:30 * SR]
                     for s, e in batch_spans
+                    for i0, i1 in [slice_bounds(len(wave), s, e, duration, SR) ]
                 ]
                 inp = processor(
                     clips,
@@ -316,18 +347,35 @@ class SharedPhoWhisperAsr:
                     return_attention_mask=True,
                 )
                 feats = inp.input_features.to(device, dtype=dtype)
-                gen = pw.generate(
-                    input_features=feats,
-                    attention_mask=inp.attention_mask.to(device),
-                    language="vi",
-                    task="transcribe",
-                    return_timestamps=False,
-                    return_dict_in_generate=True,
-                    output_scores=True,
-                    do_sample=False,
-                    num_beams=1,
-                    max_new_tokens=224,
-                )
+                # One encoder pass for exactly this ASR clip. Keep only pooled CPU vectors.
+                from transformers.modeling_outputs import BaseModelOutput
+                enc = pw.model.encoder(input_features=feats, output_hidden_states=True, return_dict=True)
+                pooled = mask_pool(enc.hidden_states, [len(c) / SR for c in clips]).cpu().numpy().astype(np.float16)
+                if pooled.shape != (len(clips), 7, 1024):
+                    raise ModelNotReady("Unexpected frozen PhoWhisper feature shape")
+                encoder_calls = 0
+                def unexpected_encoder_call(*_):
+                    nonlocal encoder_calls
+                    encoder_calls += 1
+                hook = pw.model.encoder.register_forward_hook(unexpected_encoder_call)
+                try:
+                    gen = pw.generate(
+                        input_features=feats,
+                        encoder_outputs=BaseModelOutput(last_hidden_state=enc.last_hidden_state),
+                        attention_mask=inp.attention_mask.to(device),
+                        language="vi",
+                        task="transcribe",
+                        return_timestamps=False,
+                        return_dict_in_generate=True,
+                        output_scores=True,
+                        do_sample=False,
+                        num_beams=1,
+                        max_new_tokens=224,
+                    )
+                finally:
+                    hook.remove()
+                if encoder_calls:
+                    raise ModelNotReady("PhoWhisper generate ran encoder again; single-pass acceptance failed")
                 seq = gen.sequences
                 texts = tok.batch_decode(seq, skip_special_tokens=True)
                 scores = pw.compute_transition_scores(seq, gen.scores, normalize_logits=True)
@@ -348,8 +396,17 @@ class SharedPhoWhisperAsr:
                         dtype=bool,
                     )
                     lp = vals[keep & np.isfinite(vals)]
-                    conf = float(np.exp(min(0.0, float(lp.mean())))) if len(lp) else None
-                    out.append(Segment(start=s, end=e, text=cleaned, asr_conf=conf))
+                    conf, low = token_quality(lp)
+                    # Exact reference quality row for nonempty text with no scored lexical token.
+                    # These are the research-defined zeros, not an estimated confidence.
+                    count = math.log1p(len(cleaned.split())) if len(lp) else 0.0
+                    if not len(lp):
+                        conf, low = 0.0, 0.0
+                    out.append(Segment(start=s, end=e, text=cleaned, asr_conf=conf,
+                                       low_conf_ratio=low, audio_feature=pooled[i].copy(),
+                                       clip_sha256=clip_digest(clips[i]),
+                                       asr_log_word_count=count))
+                del enc, gen, scores, pooled, feats
             return out
 
 
@@ -387,9 +444,11 @@ class RaAlserV22Model:
             raise ModelNotReady("Frozen label order missing/invalid; cannot infer class mapping")
         # Required explicit calibration, not mock defaults.
         validate_calibration(self.cal)
-        self.conflict_threshold = float(os.environ.get("ISEMO_CONFLICT_JSD_THRESHOLD", "0.25"))
+        self.conflict_threshold = 0.25
+        if self.cal.get("label_order") != list(self.labels) or self.cal.get("branch_scaled") is not True or self.cal.get("reliability_method") != "R" or float(self.cal["alpha"]) != 0.20:
+            raise ModelNotReady("Frozen calibration policy differs from research v2.2")
         self.alpha_key = f"{float(self.cal['alpha']):.2f}"
-        self.device_pref = str(cfg.get("device", "auto"))
+        self.device_pref = str(cfg.get("device") or os.environ.get("ISEMO_ASR_DEVICE", "auto"))
 
         pw_repo = self.manifest["phowhisper_repo"]
         pw_rev = self.manifest["phowhisper_rev"]
@@ -434,21 +493,12 @@ class RaAlserV22Model:
     def _load_segmenter(explicit_dir: Optional[str]):
         import py_vncorenlp
 
-        candidates = []
-        if explicit_dir:
-            candidates.append(Path(explicit_dir).expanduser())
-        env_dir = os.environ.get("ISEMO_VNCORENLP_DIR", "").strip()
-        if env_dir:
-            candidates.append(Path(env_dir).expanduser())
-        home = Path.home()
-        candidates.extend([
-            home / "research/qdser_kltn/.deps/ra_v2_vncorenlp_assets",
-            home / "research/qdser_kltn/.deps/vncorenlp",
-            home / "VnCoreNLP",
-        ])
-        loc = next((p.resolve() for p in candidates if p.is_dir() and (p / "models").is_dir() and list(p.glob("VnCoreNLP-*.jar"))), None)
-        if loc is None:
-            raise ModelNotReady("Không tìm thấy thư mục VnCoreNLP (cần đặt ISEMO_VNCORENLP_DIR hoặc segmenter_dir).")
+        configured = explicit_dir or os.environ.get("ISEMO_VNCORENLP_DIR", "").strip()
+        if not configured:
+            raise ModelNotReady("Explicit segmenter_dir or ISEMO_VNCORENLP_DIR required")
+        loc = Path(configured).expanduser().resolve()
+        if not loc.is_dir() or not (loc / "models").is_dir() or not list(loc.glob("VnCoreNLP-*.jar")):
+            raise ModelNotReady("Configured VnCoreNLP assets missing or invalid; no substitute segmenter")
         cwd = os.getcwd()
         try:
             return py_vncorenlp.VnCoreNLP(annotators=["wseg"], save_dir=str(loc))
@@ -473,7 +523,7 @@ class RaAlserV22Model:
         )
         feats = inp.input_features.to(self.device, dtype=self.dtype)
         enc = self.pw.model.encoder(input_features=feats, output_hidden_states=True, return_dict=True)
-        pooled = mask_pool(enc.hidden_states, [dur]).float()
+        pooled = torch.as_tensor(mask_pool(enc.hidden_states, [dur]).cpu().numpy().astype(np.float16), dtype=torch.float32, device=self.device)
         return pooled, dur
 
     @torch.inference_mode()
@@ -482,7 +532,8 @@ class RaAlserV22Model:
         inp = self.pb_tok([seg_text], padding=True, truncation=True, max_length=256, return_tensors="pt").to(self.device)
         h = self.pb(**inp).last_hidden_state.float()
         m = inp["attention_mask"].unsqueeze(-1)
-        return (h * m).sum(1) / m.sum(1).clamp_min(1)
+        pooled = ((h * m).sum(1) / m.sum(1).clamp_min(1)).cpu().numpy().astype(np.float16)
+        return torch.as_tensor(pooled, dtype=torch.float32, device=self.device)
 
     @torch.inference_mode()
     def predict(
@@ -491,9 +542,21 @@ class RaAlserV22Model:
         text: str,
         speaker: str = "unknown",
         asr_conf: Optional[float] = None,
+        low_conf_ratio: Optional[float] = None,
+        audio_feature: Optional[np.ndarray] = None,
+        clip_sha256: Optional[str] = None,
+        asr_log_word_count: Optional[float] = None,
     ) -> dict[str, Any]:
         del speaker
-        a_feat, dur = self._encode_audio(waveform)
+        if audio_feature is not None:
+            arr = checked_pooled_feature(waveform, audio_feature, clip_sha256)
+            a_feat = torch.as_tensor(arr[None, ...], device=self.device, dtype=torch.float32)
+            dur = min(len(waveform), 30 * SR) / SR
+        else:
+            if clip_sha256 is not None:
+                raise ModelNotReady("Missing ASR pooled feature")
+            # Explicitly supplied timed transcripts have no ASR encoder result to reuse.
+            a_feat, dur = self._encode_audio(waveform)
         za_raw = self.audio_head(a_feat).cpu().numpy()[0]
         ta = float(self.cal["T_a"])
         tt = float(self.cal["T_t"])
@@ -505,7 +568,9 @@ class RaAlserV22Model:
         clean_text = (text or "").strip()
         has_text = bool(clean_text)
 
-        if has_text and (asr_conf is None or not math.isfinite(asr_conf) or not 0 <= asr_conf <= 1):
+        if has_text and (asr_conf is None or not math.isfinite(asr_conf) or not 0 <= asr_conf <= 1 or low_conf_ratio is None or not math.isfinite(low_conf_ratio) or not 0 <= low_conf_ratio <= 1 or asr_log_word_count is None or not math.isfinite(asr_log_word_count) or asr_log_word_count < 0):
+            if audio_feature is not None:
+                raise ModelNotReady("Real ASR quality vector incomplete")
             # No calibrated quality features for provided/unknown ASR confidence.
             # Do not invent a confidence or issue a selective AUTO_ACCEPT.
             return {"probs_cal": dict(zip(self.labels, map(float, pa))), "probs_audio": dict(zip(self.labels, map(float, pa))),
@@ -517,16 +582,16 @@ class RaAlserV22Model:
             zt_raw = self.text_head(t_feat).cpu().numpy()[0]
             zt = zt_raw / tt
             pt = _softmax(zt)
-            c_asr = float(asr_conf)
-            low_conf_proxy = 1.0 - c_asr
-            q_vec = np.array([c_asr, low_conf_proxy, math.log1p(len(clean_text.split())), math.log1p(dur)], dtype=np.float32)
+            q_vec = np.array([asr_conf, low_conf_ratio, asr_log_word_count, math.log1p(dur)], dtype=np.float32)
+            c_asr = float(q_vec[0])
             jsd_val = _jsd_base2(pa, pt)
             gate_in = np.array(
                 [q_vec[0], q_vec[1], q_vec[2], q_vec[3], _entropy_norm(pa), _entropy_norm(pt), jsd_val],
                 dtype=np.float32,
             )[None, :]
-            beta = float(0.5 * self.gate(torch.as_tensor(gate_in, device=self.device)).cpu().numpy()[0])
-            z_fuse = (1.0 - beta) * za + beta * zt
+            beta = np.float32(0.5) * self.gate(torch.as_tensor(gate_in, device=self.device)).cpu().numpy()[0]
+            z_fuse = (np.float32(1.0) - beta) * za + beta * zt
+            beta = float(beta)
             p_cal = _softmax(z_fuse / tfuse)
         else:
             pt = None
@@ -549,7 +614,11 @@ class RaAlserV22Model:
         order = np.argsort(-p_cal, kind="stable")
         cset = [self.labels[int(j)] for j in order if float(p_cal[int(j)]) >= thr]
 
-        conflict_alert = bool(jsd_val is not None and jsd_val >= self.conflict_threshold)
+        # Research calibrate_eval.lac_sets explicitly includes the argmax if empty.
+        # At frozen qhat=0.7822888 this branch is mathematically unreachable for 4 classes.
+        if not cset:
+            cset = [self.labels[int(p_cal.argmax())]]
+        conflict_alert = bool(jsd_val is not None and jsd_val > self.conflict_threshold)
         if not np.all(np.isfinite(p_cal)):
             raise ModelNotReady("Nonfinite fused distribution")
         if len(cset) == 1:
@@ -557,15 +626,15 @@ class RaAlserV22Model:
             abstain_reason = None
         else:
             decision = "ABSTAIN"
-            if len(cset) == 0:
-                abstain_reason = "CONFORMAL_EMPTY"
-            elif conflict_alert:
+            if conflict_alert:
                 abstain_reason = "CONFORMAL_AMBIGUOUS_AND_MODAL_CONFLICT"
             else:
                 abstain_reason = "CONFORMAL_AMBIGUOUS"
 
         dist = lambda vec: {e: float(v) for e, v in zip(self.labels, vec)}
         return {
+            "label": self.labels[int(p_cal.argmax())],
+            "conflict_alert": conflict_alert,
             "probs_cal": dist(p_cal),
             "probs_audio": dist(pa),
             "probs_text": dist(pt) if pt is not None else None,

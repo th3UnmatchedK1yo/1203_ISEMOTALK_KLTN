@@ -283,3 +283,13 @@ describe('2C-1 audited edge cases and seek lifecycle', () => {
     assert.deepEqual(filterStudioUtterances(roles, 'unknown').map(u => u.id), ['b'])
   })
 })
+
+it('bounds a single turn to media duration and drops its stop on a continuous seek', () => {
+  const c = createStudioSeekController('clip')
+  assert.ok(c.accept({callId:'clip',time:3,seq:1,autoPlay:true,stopAt:11}))
+  assert.equal(c.take(10,false),null)
+  assert.deepEqual(c.take(10,true),{time:3,autoPlay:true,stopAt:10})
+  assert.ok(c.accept({callId:'clip',time:3,seq:2,autoPlay:true}))
+  assert.deepEqual(c.take(10,true),{time:3,autoPlay:true})
+  assert.equal(c.accept({callId:'clip',time:3,seq:3,autoPlay:true,stopAt:2}),false)
+})

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { it } from 'vitest'
 import { openDb, type DB } from '../src/db'
 import { finalEmotion } from '../src/domain'
+import { validateAnalyzeResult } from '../src/inference/client'
 import type { EmotionPredictionItem, InferenceClient, AnalyzeResult } from '../src/inference/client'
 import { loadConfig } from '../src/config'
 import { Pipeline, planStages } from '../src/pipeline'
@@ -82,33 +83,34 @@ it('onlyUnknown speaker update preserves existing speaker and original evidence'
   const [a,b] = detail(db,id).utterances
   assert.equal(a.speaker,'agent'); assert.equal(b.speaker,'customer'); assert.equal(b.originalSpeaker,'customer')
 }))
-it('low-priority and accidentally reviewed abstentions stay in attention queue', () => withDb(db => {
+it('unscored and previously reviewed abstentions stay in label queue', () => withDb(db => {
   const id = ready(db)
   repo.setPredictions(db,id,{u0001:abstain()}); repo.refreshDerived(db,id)
-  assert.equal(detail(db,id).priority,'low')
+  assert.equal(detail(db,id).priority,'unscored')
   repo.updateCall(db,id,{reviewStatus:'reviewed'})
-  assert.equal(repo.listCalls(db,{attention:true}).total,1)
-  assert.equal(repo.listCalls(db,{}).counts.attention,1)
+  assert.equal(repo.listCalls(db,{labels:true}).total,1)
+  assert.equal(repo.listCalls(db,{}).counts.attention,0)
   assert.equal(repo.listCalls(db,{}).counts.needsUncertaintyReview,1)
-  assert.throws(()=>review(db,id,{complete:true}), e=>status(e,409,'unresolved_review'))
-  const resolved = review(db,id,{utterances:{u0001:{decision:'confirmed'}},complete:true})
+  assert.throws(()=>review(db,id,{complete:true}), e=>status(e,409,'incomplete_assessment'))
+  const resolved = review(db,id,{utterances:{u0001:{decision:'confirmed'}},opStatus:'compliant',emoStatus:'customer_frustrated',complete:true})
   assert.equal(resolved.reviewStatus,'reviewed'); assert.equal(resolved.unreviewedAbstainCount,0)
   assert.equal(finalEmotion(resolved.utterances[0]),'angry'); assert.equal(resolved.utterances[0].decision,'ABSTAIN')
   assert.equal(repo.listCalls(db,{attention:true}).total,0)
+  assert.equal(repo.listCalls(db,{labels:true}).total,0)
   assert.equal(repo.listCalls(db,{abstain:true}).total,1) // historical model decision is retained
   assert.equal(repo.listCalls(db,{}).counts.needsUncertaintyReview,0)
 }))
 it('clearing a human decision reopens a completed call', () => withDb(db => {
   const id=ready(db); repo.setPredictions(db,id,{u0001:abstain()})
-  review(db,id,{utterances:{u0001:{decision:'corrected',emotion:'sad'}},complete:true})
+  review(db,id,{utterances:{u0001:{decision:'corrected',emotion:'sad'}},opStatus:'compliant',emoStatus:'customer_frustrated',complete:true})
   const r=review(db,id,{utterances:{u0001:{decision:null}}})
   assert.equal(r.reviewStatus,'in_progress'); assert.equal(r.reviewedAt,null)
-  assert.equal(repo.listCalls(db,{attention:true}).total,1)
+  assert.equal(repo.listCalls(db,{labels:true}).total,1)
 }))
 it('audio-only blank transcript supports human verdict and note', () => withDb(db => {
   const id=ready(db,[{speaker:'customer',text:'',start:0,end:3}])
   repo.setPredictions(db,id,{u0001:{...abstain(),lexical:null,jsdCrossModal:null,conflictAlert:null,gateBeta:0,asrConf:null}})
-  const r=review(db,id,{utterances:{u0001:{decision:'corrected',emotion:'angry',note:'Listened to audio'}},complete:true})
+  const r=review(db,id,{utterances:{u0001:{decision:'corrected',emotion:'angry',note:'Listened to audio'}},opStatus:'compliant',emoStatus:'customer_frustrated',complete:true})
   assert.equal(r.utterances[0].text,''); assert.equal(finalEmotion(r.utterances[0]),'angry')
 }))
 it('transcript edit preserves original evidence, clears stale verdict, and requires fresh review', () => withDb(db => {
@@ -119,9 +121,9 @@ it('transcript edit preserves original evidence, clears stale verdict, and requi
   assert.equal(u.originalText,'original'); assert.equal(u.text,'new transcript'); assert.equal(u.textEdited,true)
   assert.deepEqual(u.fused,fused); assert.equal(u.review.decision,null); assert.equal(finalEmotion(u),null)
   assert.equal(r.reviewStatus,'in_progress'); assert.equal(r.opStatus,'unassessed'); assert.equal(r.emoStatus,'unassessed')
-  assert.equal(repo.listCalls(db,{attention:true}).total,1)
-  assert.throws(()=>review(db,id,{complete:true}),e=>status(e,409,'unresolved_review'))
-  assert.equal(review(db,id,{utterances:{u0001:{decision:'corrected',emotion:'angry'}},complete:true}).reviewStatus,'reviewed')
+  assert.equal(repo.listCalls(db,{labels:true}).total,1)
+  assert.throws(()=>review(db,id,{complete:true}),e=>status(e,409,'incomplete_assessment'))
+  assert.equal(review(db,id,{utterances:{u0001:{decision:'corrected',emotion:'angry'}},opStatus:'compliant',emoStatus:'customer_frustrated',complete:true}).reviewStatus,'reviewed')
 }))
 it('moment updates audit exact before/after and preserve unspecified note', () => withDb(db => {
   const id=ready(db,[{speaker:'customer',text:'a',start:0,end:3,fused:neutral},{speaker:'customer',text:'b',start:3,end:6,fused}])
@@ -175,9 +177,16 @@ function queued(db: DB, source: 'upload' | 'transcript_import' = 'upload') {
   return id
 }
 const mockAnalyze = (): AnalyzeResult => ({
+  stageDurationsMs: {validate: 31, transcribe: 1200.5, emotion: 250},
   contractVersion: 'ra_alser_v2', provenance: 'mock', speakerSource: 'channel', probe: { duration: 6, channels: 2, sampleRate: 16000, peaks: [0, 1] },
   utterances: [{ id: 'remote-x', speaker: 'customer', text: 'a', start: 0, end: 3, asrConf: 0.8 }, { id: 'remote-y', speaker: 'agent', text: 'b', start: 3, end: 6, asrConf: 0.8 }],
   predictions: [abstain('remote-y'), prediction('remote-x')],
+})
+it('accepts legacy timings and rejects malformed worker timings', () => {
+  assert.doesNotThrow(() => validateAnalyzeResult({...mockAnalyze(),stageDurationsMs:undefined}))
+  for (const ms of [-1, Infinity, NaN]) {
+    assert.throws(() => validateAnalyzeResult({...mockAnalyze(),stageDurationsMs:{emotion:ms}}))
+  }
 })
 const unused = async (): Promise<never> => { throw new Error('Unexpected legacy endpoint') }
 it('multipart pipeline persists remapped IDs and all v2 fields atomically; failure leaves no partial results', async () => {
@@ -195,11 +204,12 @@ it('multipart pipeline persists remapped IDs and all v2 fields atomically; failu
     db.exec('DROP TRIGGER deny_second')
     pipe.enqueue(id); await pipe.onIdle()
     const r=detail(db,id)
+    assert.deepEqual(r.stageLog.map(s => s.inferenceMs), [31, 1200.5, undefined, 250, undefined])
     assert.equal(calls,2); assert.equal(r.status,'ready'); assert.equal(r.progress,100); assert.equal(r.abstainCount,1)
     assert.equal(r.utterances[0].decision,'AUTO_ACCEPT'); assert.deepEqual(r.utterances[1].conformalSet,[])
     assert.equal(r.utterances[1].decision,'ABSTAIN'); assert.deepEqual(r.utterances[0].fused?.probs,fused.probs)
     assert.equal(r.utterances[1].metadataStatus,'mock'); assert.equal(r.utterances[1].conflictAlert,false)
-    assert.equal(repo.listCalls(db,{attention:true}).total,1)
+    assert.equal(repo.listCalls(db,{labels:true}).total,1)
   } finally { db.close() }
 })
 it('legacy pipeline forwards saved ASR confidence and agent channel through SQLite', async () => {

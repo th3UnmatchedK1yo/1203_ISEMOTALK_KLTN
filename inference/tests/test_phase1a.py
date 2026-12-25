@@ -3,7 +3,6 @@ from dataclasses import replace
 import io
 import json
 import wave
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -69,6 +68,8 @@ def test_multipart_three_states_and_cleanup(tmp_path):
         assert r.status_code == 200, r.text
         body = r.json(); preds = body['predictions']
         assert body['provenance'] == 'mock'
+        assert {"validate", "transcribe", "emotion"} <= body["stageDurationsMs"].keys()
+        assert all(np.isfinite(n) and n >= 0 for n in body["stageDurationsMs"].values())
         assert body['contractVersion'] == 'ra_alser_v2'
         assert any(p['decision']=='AUTO_ACCEPT' for p in preds)
         assert any(p['decision']=='ABSTAIN' and p['conflictAlert'] for p in preds)
@@ -81,6 +82,7 @@ def test_missing_text_audio_fallback(tmp_path):
     with TestClient(create_app(settings(tmp_path))) as client:
         r = analyze(client, {'utterances_json':json.dumps([{'id':'x','start':0,'end':1,'text':'','speaker':'agent'}])})
         assert r.status_code == 200, r.text
+        assert set(r.json()["stageDurationsMs"]) == {"validate", "emotion"}
         p = r.json()['predictions'][0]
         assert p['fused']['probs'] == p['acoustic']['probs']
         assert p['lexical'] is p['jsdCrossModal'] is p['asrConf'] is None

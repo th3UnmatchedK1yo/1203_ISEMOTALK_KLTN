@@ -1,4 +1,5 @@
 import Database from 'better-sqlite3'
+import { refreshDerived } from './repo'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -98,6 +99,14 @@ CREATE TABLE IF NOT EXISTS moment_reviews (
   PRIMARY KEY (call_id, moment_id)
 );
 
+CREATE TABLE IF NOT EXISTS audio_budget (
+  user_id INTEGER NOT NULL,
+  accepted_ms INTEGER NOT NULL,
+  seconds INTEGER NOT NULL CHECK (seconds>0)
+);
+CREATE INDEX IF NOT EXISTS idx_budget_accepted ON audio_budget(accepted_ms);
+CREATE INDEX IF NOT EXISTS idx_budget_user ON audio_budget(user_id,accepted_ms);
+
 CREATE TABLE IF NOT EXISTS audit_logs (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   call_id TEXT NOT NULL REFERENCES calls(id) ON DELETE CASCADE,
@@ -129,6 +138,9 @@ function ensureColumns(db: DB, table: string, cols: Array<[string, string]>): vo
 function migrate(db: DB): void {
   ensureColumns(db, 'calls', [
     ['risk_score', 'REAL'],
+    ['customer_model_seconds', 'REAL'],
+    ['follow_up', 'TEXT'],
+    ['case_sheet', 'TEXT'],
     ['abstain_count', 'INTEGER NOT NULL DEFAULT 0'],
     ['conflict_count', 'INTEGER NOT NULL DEFAULT 0'],
     ['op_status', "TEXT NOT NULL DEFAULT 'unassessed'"],
@@ -160,6 +172,13 @@ export function openDb(file: string): DB {
     db.transaction(() => {
       db.exec(SCHEMA)
       migrate(db)
+      // A real zero is a completed calculation. NULL marks a pre-upgrade row.
+      // Pre-pipeline archives have no processing status or complete evidence schema.
+      const columns = new Set((db.pragma('table_info(calls)') as {name:string}[]).map(c => c.name))
+      if (['status','negative_ratio','dominant_emotion','updated_at'].every(name => columns.has(name))) {
+        const legacy = db.prepare("SELECT id FROM calls WHERE status='ready' AND customer_model_seconds IS NULL").all() as {id:string}[]
+        for (const {id} of legacy) refreshDerived(db, id, true)
+      }
       db.exec('CREATE INDEX IF NOT EXISTS idx_calls_risk ON calls(risk_score)')
     })()
     return db

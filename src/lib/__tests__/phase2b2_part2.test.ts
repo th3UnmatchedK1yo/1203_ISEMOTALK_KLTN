@@ -59,10 +59,10 @@ describe('Package 2B-2 Part 2 live QA queue', () => {
     assert.equal(count, 1)
   })
   it('maps the historical uncertainty tabs and keeps unreviewed distinct from in-progress', () => {
-    for (const tab of ['all', 'attention', 'abstain', 'conflict', 'unreviewed'] as const) {
+    for (const tab of ['all', 'attention', 'labels', 'abstain', 'conflict', 'unreviewed'] as const) {
       const state = { ...DEFAULT_QUEUE_STATE, tab, review: 'reviewed' as const }
       const query = buildCallsListQuery(state)
-      for (const flag of ['attention', 'abstain', 'conflict'] as const) assert.equal(query[flag], tab === flag ? true : undefined)
+      for (const flag of ['attention', 'labels', 'abstain', 'conflict'] as const) assert.equal(query[flag], tab === flag ? true : undefined)
       assert.equal(query.review, tab === 'unreviewed' ? 'unreviewed' : 'reviewed')
       assert.equal(hasActiveQueueFilters(state), true)
     }
@@ -94,7 +94,7 @@ describe('Package 2B-2 Part 2 live QA queue', () => {
       assert.deepEqual(actual, data)
       assert.equal(actual.total, 2); assert.equal(actual.counts.total, 12)
       assert.equal(formatPercent01(actual.items[0].negativeRatio), 'N/A'); assert.equal(formatRiskScore(actual.items[0].riskScore), 'N/A')
-      assert.equal(formatPercent01(actual.items[1].negativeRatio), '0.0%'); assert.equal(formatRiskScore(actual.items[1].riskScore), '0/100')
+      assert.equal(formatPercent01(actual.items[1].negativeRatio), '0.0%'); assert.equal(formatRiskScore(actual.items[1].riskScore), '0/85')
       assert.equal(actual.items[0].dominantEmotion, null)
     })
   })

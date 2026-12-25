@@ -170,6 +170,8 @@ export function listCalls(query: CallListQuery = {}, signal?: AbortSignal): Prom
     opStatus: query.opStatus,
     emoStatus: query.emoStatus,
     attention: query.attention ? true : undefined,
+    labels: query.labels ? true : undefined,
+    followUp: query.followUp ? true : undefined,
     abstain: query.abstain ? true : undefined,
     conflict: query.conflict ? true : undefined,
     sort: query.sort,

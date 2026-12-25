@@ -113,7 +113,7 @@ describe('Phase 2A Contract v2 pure helpers', () => {
     assert.equal(formatPercent01(1), '100.0%')
     assert.equal(formatPercent01(80), 'N/A')
     assert.equal(formatRiskScore(null), 'N/A')
-    assert.equal(formatRiskScore(0), '0/100')
+    assert.equal(formatRiskScore(0), '0/85')
     assert.match(formatConformalSetVi(null), /N\/A/)
     assert.doesNotMatch(formatConformalSetVi(null), /Legacy/)
     assert.match(formatConformalSetVi([]), /Tập rỗng/)

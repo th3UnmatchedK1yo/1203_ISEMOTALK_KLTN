@@ -84,8 +84,9 @@ export interface StudioSeekRequest {
   time: number
   seq: number
   autoPlay?: boolean
+  stopAt?: number
 }
-export interface StudioSeekCommand { time: number; autoPlay: boolean }
+export interface StudioSeekCommand { time: number; autoPlay: boolean; stopAt?: number }
 /** Shared across media remounts of the same call; reset on call identity change. */
 export interface StudioSeekCursor { lastSeq: number }
 
@@ -97,8 +98,10 @@ export function createStudioSeekController(callId: string, cursor: StudioSeekCur
     accept(request: StudioSeekRequest): boolean {
       if (request.callId !== callId || !Number.isSafeInteger(request.seq) || request.seq < 0 ||
           request.seq <= cursor.lastSeq || !Number.isFinite(request.time)) return false
+      if (request.stopAt !== undefined && (!Number.isFinite(request.stopAt) || request.stopAt <= request.time)) return false
       cursor.lastSeq = request.seq
       pending = { time: request.time, autoPlay: request.autoPlay === true }
+      if (request.stopAt !== undefined) pending.stopAt = request.stopAt
       return true
     },
     queue(time: number, autoPlay = false): void {
@@ -107,6 +110,10 @@ export function createStudioSeekController(callId: string, cursor: StudioSeekCur
     take(duration: number, ready: boolean): StudioSeekCommand | null {
       if (!pending || !ready || !Number.isFinite(duration) || duration <= 0) return null
       const result = { ...pending, time: clampTime(pending.time, duration) }
+      if (result.stopAt !== undefined) {
+        result.stopAt = clampTime(result.stopAt, duration)
+        if (result.stopAt <= result.time) result.autoPlay = false
+      }
       pending = null
       return result
     },

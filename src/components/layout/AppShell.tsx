@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { Link, useLocation } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { BarChart3, Menu, PhoneCall, RefreshCw, ShieldCheck, Upload, X } from 'lucide-react'
+import { BarChart3, Menu, PhoneCall, RefreshCw, AudioLines, Timer, Upload, X } from 'lucide-react'
 import { manualSystemStatusQueryOptions } from '@/lib/api'
 import { summarizeSystemStatus, type SystemBadgeTone } from '@/lib/contract'
 import { useUploadModal } from '@/components/calls/UploadModalContext'
@@ -15,6 +15,7 @@ interface AppShellProps {
 const NAV_ITEMS = [
   { path: '/calls', label: 'Hàng đợi QA', icon: PhoneCall },
   { path: '/analytics', label: 'Phân tích & Tin cậy', icon: BarChart3 },
+  { path: '/study', label: 'Thử nghiệm QA', icon: Timer },
 ]
 
 const TONE_DOT: Record<SystemBadgeTone, string> = {
@@ -89,12 +90,12 @@ export function AppShell({ children }: AppShellProps) {
     <div className="flex h-full min-h-0 flex-col overflow-y-auto bg-slate-950 text-slate-100">
       {/* Brand */}
       <div className={`flex h-14 shrink-0 items-center gap-2.5 border-b border-slate-800/80 px-4 ${onNavigate ? 'pr-12' : ''}`}>
-        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-600 text-white shadow-sm">
-          <ShieldCheck className="h-4 w-4" />
+        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-teal-300/10 text-teal-200">
+          <AudioLines className="h-6 w-6" />
         </div>
         <div className="min-w-0">
           <div className="truncate text-sm font-semibold tracking-tight text-white">ISEmoTalk</div>
-          <div className="truncate text-[11px] text-slate-400">Call QA Intelligence</div>
+          <div className="truncate text-xs text-slate-400">Studio thẩm định</div>
         </div>
       </div>
 
@@ -105,7 +106,7 @@ export function AppShell({ children }: AppShellProps) {
             uploadAfterDrawerClose.current = true
             onNavigate()
           } else openUploadModal('upload')
-        }} className="flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-500 focus-visible:ring-2 focus-visible:ring-blue-400">
+        }} className="flex w-full items-center justify-center gap-2 rounded-xl bg-teal-200 px-3 py-2.5 text-sm font-semibold text-slate-950 hover:bg-teal-100 focus-visible:ring-2 focus-visible:ring-blue-400">
           <Upload className="h-4 w-4" aria-hidden="true" /> Tải lên cuộc gọi
         </button>
       </div>
@@ -135,7 +136,7 @@ export function AppShell({ children }: AppShellProps) {
 
       <div className="border-t border-slate-800 px-3 py-3 text-xs"><div className="font-medium break-words">{auth.user?.displayName}</div><div className="text-slate-400">{auth.user?.role === 'admin' ? 'Admin' : 'QA Reviewer'}</div><button type="button" disabled={logoutBusy} onClick={() => void logout()} className="mt-2 rounded border border-slate-600 px-3 py-1.5">Đăng xuất</button>{logoutError && <p role="alert">{logoutError}</p>}</div>
       {/* Manual System Status Widget */}
-      <div className="border-t border-slate-800/80 p-3">
+      {auth.user?.role==='admin'&&<div className="border-t border-slate-800/80 p-3">
         <div className={`rounded-lg border px-3 py-2.5 text-xs ${TONE_BOX[statusSummary.tone]}`}>
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-start gap-2" role="status" aria-live="polite">
@@ -147,13 +148,13 @@ export function AppShell({ children }: AppShellProps) {
               onClick={checkStatus}
               disabled={statusQuery.isFetching}
               title="Kiểm tra thủ công trạng thái API và inference worker"
-              className="inline-flex flex-shrink-0 items-center gap-1 rounded border border-white/25 px-1.5 py-0.5 text-[11px] font-medium transition-colors hover:bg-white/10 disabled:opacity-40"
+              className="inline-flex flex-shrink-0 items-center gap-1 rounded border border-white/25 px-1.5 py-0.5 text-xs font-medium transition-colors hover:bg-white/10 disabled:opacity-40"
             >
               <RefreshCw className={`h-3 w-3 ${statusQuery.isFetching ? 'animate-spin' : ''}`} />
               <span>{statusQuery.isFetching ? 'Đang kiểm' : 'Kiểm tra'}</span>
             </button>
           </div>
-          <p className="mt-1.5 break-words text-[11px] leading-snug opacity-85" title={statusSummary.detail}>
+          <p className="mt-1.5 break-words text-xs leading-snug opacity-85" title={statusSummary.detail}>
             {statusSummary.detail}
           </p>
           <p className="studio-num mt-1 text-[10px] opacity-65">
@@ -163,14 +164,14 @@ export function AppShell({ children }: AppShellProps) {
           </p>
 
         </div>
-      </div>
+      </div>}
     </div>
   )
 
   return (
     <DialogPrimitive.Root open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
-      <div className="flex min-h-screen bg-slate-50 text-slate-900">
-        <a href="#studio-main" className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-[60] focus:rounded-md focus:bg-white focus:p-3 focus:text-slate-900">Bỏ qua điều hướng</a>
+      <div className="flex min-h-screen bg-background text-foreground">
+        <a href="#studio-main" className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-[60] focus:rounded-md focus:bg-card focus:p-3 focus:text-slate-100">Bỏ qua điều hướng</a>
         {/* Desktop Studio Sidebar */}
         <aside className="sticky top-0 hidden h-screen w-60 flex-shrink-0 border-r border-slate-800 md:block">
           {renderSidebarBody()}
@@ -210,20 +211,20 @@ export function AppShell({ children }: AppShellProps) {
 
         {/* Main Content Area */}
         <div className="flex min-w-0 flex-1 flex-col">
-          <header className="sticky top-0 z-30 flex h-12 items-center justify-between border-b border-slate-200 bg-white/95 px-4 backdrop-blur md:hidden">
+          <header className="sticky top-0 z-30 flex h-12 items-center justify-between border-b border-slate-700 bg-card/95 px-4 backdrop-blur md:hidden">
             <div className="flex items-center gap-2">
               <DialogPrimitive.Trigger asChild>
-                <button ref={menuTrigger} type="button" aria-label="Mở menu điều hướng" className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-blue-500">
+                <button ref={menuTrigger} type="button" aria-label="Mở menu điều hướng" className="rounded-md p-1.5 text-slate-300 hover:bg-slate-800 focus-visible:ring-2 focus-visible:ring-blue-500">
                   <Menu className="h-5 w-5" />
                 </button>
               </DialogPrimitive.Trigger>
-              <span className="text-sm font-semibold text-slate-900">ISEmoTalk</span>
+              <span className="text-sm font-semibold text-slate-100">ISEmoTalk</span>
             </div>
             <button
               type="button"
               onClick={checkStatus}
               disabled={statusQuery.isFetching}
-              className="flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs text-slate-600 hover:bg-slate-100 disabled:opacity-50"
+              className="flex items-center gap-1.5 rounded-full border border-slate-700 bg-card px-2.5 py-1 text-xs text-slate-300 hover:bg-slate-800 disabled:opacity-50"
               title="Bấm để kiểm tra trạng thái hệ thống"
               aria-label={`Kiểm tra trạng thái hệ thống: ${statusSummary.label}`}
             >
@@ -232,7 +233,7 @@ export function AppShell({ children }: AppShellProps) {
             </button>
           </header>
 
-          <main id="studio-main" tabIndex={-1} className="mx-auto w-full min-w-0 max-w-[1440px] flex-1 px-4 py-5 sm:px-6">{children}</main>
+          <main id="studio-main" tabIndex={-1} className="mx-auto w-full min-w-0 max-w-[1600px] flex-1 px-4 py-5 sm:px-6">{children}</main>
         </div>
       </div>
     </DialogPrimitive.Root>

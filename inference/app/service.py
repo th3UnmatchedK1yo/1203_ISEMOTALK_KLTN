@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 import threading
+from time import perf_counter_ns
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
@@ -18,6 +19,7 @@ from .adapters.base import (
     SerAdapter,
     SerItem,
     enrich_prediction,
+    slice_bounds,
 )
 from .config import Settings
 
@@ -64,7 +66,17 @@ class InferenceService:
         if not math.isfinite(info.duration) or info.duration <= 0 or info.duration > self.s.max_duration_sec:
             raise audio.AudioError("Audio duration outside configured limit.")
         sr = self.s.sample_rate
-        if info.channels == 2:
+        if getattr(self.asr, "name", "") == "phowhisper_shared":
+            from .adapters.research_audio import decode_research_channels
+            channels = decode_research_channels(p, sr)
+            if channels.shape[1] != info.channels:
+                raise audio.AudioError("Research decoder channel count differs from probe")
+            # Exact resampled waveform duration, not rounded container metadata.
+            info = audio.AudioInfo(len(channels) / sr, info.channels, info.sample_rate)
+            stereo = channels if info.channels == 2 else None
+            loaded = Loaded(info, channels.mean(axis=1, dtype=np.float32), stereo,
+                            stereo is not None and audio.channel_split_is_reliable(stereo))
+        elif info.channels == 2:
             stereo = audio.decode(p, sr, 2)
             loaded = Loaded(info, stereo.mean(axis=1).astype(np.float32), stereo, audio.channel_split_is_reliable(stereo))
         else:
@@ -85,13 +97,8 @@ class InferenceService:
 
         def slicer(start: float, end: float, speaker: str) -> np.ndarray:
             wave = self._speaker_wave(loaded, speaker, agent_channel)
-            i0 = min(len(wave) - 1, int(max(0.0, start) * sr))
-            i1 = min(len(wave), max(i0 + 1, int(min(end, loaded.info.duration) * sr)))
-            min_len = int(0.3 * sr)
-            if i1 - i0 < min_len:
-                pad = (min_len - (i1 - i0)) // 2 + 1
-                i0, i1 = max(0, i0 - pad), min(len(wave), i1 + pad)
-            return wave[i0:max(i1, i0 + 1)]
+            i0, i1 = slice_bounds(len(wave), start, end, loaded.info.duration, sr)
+            return wave[i0:i1]
 
         return slicer
 
@@ -103,7 +110,7 @@ class InferenceService:
             "peaks": audio.peaks(loaded.mono),
         }
 
-    def _transcribe_loaded(self, loaded: Loaded, agent_channel: int) -> dict:
+    def _transcribe_loaded(self, loaded: Loaded, agent_channel: int, *, internal: bool = False) -> dict:
         sr, duration = self.s.sample_rate, loaded.info.duration
         segments: list[Segment] = []
         if loaded.split_reliable and loaded.stereo is not None and not self.asr.mock:
@@ -125,6 +132,7 @@ class InferenceService:
                     "text": s.text.strip(),
                     **({"speaker": s.speaker} if s.speaker else {}),
                     **({"asrConf": round(float(s.asr_conf), 4)} if s.asr_conf is not None else {}),
+                    **({"_segment": s} if internal else {}),
                 }
                 for s in segments
             ],
@@ -149,7 +157,11 @@ class InferenceService:
                 float(u["end"]),
                 u.get("text", ""),
                 u.get("speaker", "unknown"),
-                u.get("asrConf", u.get("asr_conf")),
+                u["_segment"].asr_conf if "_segment" in u else u.get("asrConf", u.get("asr_conf")),
+                u["_segment"].low_conf_ratio if "_segment" in u else None,
+                u["_segment"].audio_feature if "_segment" in u else None,
+                u["_segment"].clip_sha256 if "_segment" in u else None,
+                u["_segment"].asr_log_word_count if "_segment" in u else None,
             )
             for u in utterances
         ]
@@ -188,7 +200,17 @@ class InferenceService:
     ) -> dict:
         """Stateless all-in-one call analysis for remote VPS/Modal GPU deployment."""
         with self._analyze_lock:
-            return self._analyze_loaded(self._load(self.resolve(raw, allow_external=allow_external), cache=False), agent_channel, utterances_override)
+            try:
+                # Monotonic wall time inside the worker. Excludes queueing and HTTP.
+                started = perf_counter_ns()
+                loaded = self._load(self.resolve(raw, allow_external=allow_external), cache=False)
+                return self._analyze_loaded(loaded, agent_channel, utterances_override, started)
+            finally:
+                # Features are owned by local segments, never a cross-request cache.
+                if getattr(self.asr, "name", "") == "phowhisper_shared":
+                    import torch
+                    if torch.cuda.is_available():
+                        torch.cuda.empty_cache()
 
     @staticmethod
     def _validate_utterances(loaded: Loaded, utterances: list[dict]) -> None:
@@ -202,8 +224,14 @@ class InferenceService:
             if not math.isfinite(start) or not math.isfinite(end) or not 0 <= start < end or start >= loaded.info.duration or end > loaded.info.duration + 2:
                 raise audio.AudioError(f"Invalid utterance bounds: {uid}")
 
-    def _analyze_loaded(self, loaded: Loaded, agent_channel: int, utterances_override: Optional[list[dict]]) -> dict:
+    def _analyze_loaded(self, loaded: Loaded, agent_channel: int, utterances_override: Optional[list[dict]], started: int) -> dict:
+        timings = {}
+
+        def finish(stage: str, since: int) -> None:
+            timings[stage] = round((perf_counter_ns() - since) / 1_000_000, 3)
+
         probe = self._probe_loaded(loaded)
+        finish("validate", started)
         if utterances_override is not None:
             segs = [
                 {
@@ -219,7 +247,9 @@ class InferenceService:
             speaker_source = "provided" if all(s["speaker"] != "unknown" for s in segs) else "unassigned"
             asr_prov = "provided"
         else:
-            tr = self._transcribe_loaded(loaded, agent_channel)
+            started = perf_counter_ns()
+            tr = self._transcribe_loaded(loaded, agent_channel, internal=True)
+            finish("transcribe", started)
             segs = [
                 {
                     "id": f"u{i+1:04d}",
@@ -228,6 +258,7 @@ class InferenceService:
                     "text": s["text"],
                     "speaker": s.get("speaker") or "unknown",
                     "asrConf": s.get("asrConf"),
+                    "_segment": s["_segment"],
                 }
                 for i, s in enumerate(tr["segments"])
             ]
@@ -239,7 +270,10 @@ class InferenceService:
         self._validate_utterances(loaded, segs)
         diarization_prov = "not_run"
         if any(s["speaker"] == "unknown" for s in segs):
+            started = perf_counter_ns()
             dz = self._diarize_loaded(loaded, segs)
+            if dz["method"] != "none":
+                finish("diarize", started)
             diarization_prov = dz["method"]
             if dz["method"] != "none" and len(dz["speakers"]) == len(segs):
                 for s, spk in zip(segs, dz["speakers"]):
@@ -247,17 +281,20 @@ class InferenceService:
                         s["speaker"] = spk
                 speaker_source = "mock" if dz["method"] == "mock" else "model"
 
+        started = perf_counter_ns()
         emo = self._emotion_loaded(loaded, segs, agent_channel)
+        finish("emotion", started)
         provenance = "mock" if "mock" in (asr_prov, emo["provenance"], diarization_prov) else "real"
         return {
             "contractVersion": "ra_alser_v2",
+            "stageDurationsMs": timings,
             "probe": probe,
             "speakerSource": speaker_source,
             "provenance": provenance,
             "asrProvenance": asr_prov,
             "serProvenance": emo["provenance"],
             "diarizationProvenance": diarization_prov,
-            "utterances": segs,
+            "utterances": [{k: v for k, v in s.items() if k != "_segment"} for s in segs],
             "predictions": emo["predictions"],
         }
 

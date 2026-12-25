@@ -15,6 +15,18 @@ class ModelNotReady(Exception):
     """Requested real model is not ready (missing checkpoint, unverified, or missing deps)."""
 
 
+def slice_bounds(length: int, start: float, end: float, duration: float, sr: int) -> tuple[int, int]:
+    if length <= 0:
+        raise ModelNotReady("Empty audio")
+    i0 = min(length - 1, round(max(0.0, start) * sr))
+    i1 = min(length, max(i0 + 1, round(min(end, duration) * sr)))
+    min_len = int(0.3 * sr)
+    if i1 - i0 < min_len:
+        pad = (min_len - (i1 - i0)) // 2 + 1
+        i0, i1 = max(0, i0 - pad), min(length, i1 + pad)
+    return i0, max(i1, i0 + 1)
+
+
 @dataclass
 class Status:
     adapter: str
@@ -37,6 +49,10 @@ class Segment:
     text: str
     speaker: Optional[str] = None
     asr_conf: Optional[float] = None
+    low_conf_ratio: Optional[float] = None
+    audio_feature: Optional[np.ndarray] = field(default=None, repr=False)
+    clip_sha256: Optional[str] = None
+    asr_log_word_count: Optional[float] = None
 
 
 @dataclass
@@ -47,6 +63,10 @@ class SerItem:
     text: str
     speaker: str
     asr_conf: Optional[float] = None
+    low_conf_ratio: Optional[float] = None
+    audio_feature: Optional[np.ndarray] = field(default=None, repr=False)
+    clip_sha256: Optional[str] = None
+    asr_log_word_count: Optional[float] = None
 
 
 @dataclass
@@ -160,6 +180,15 @@ def enrich_prediction(
     decision = extra.get("decision")
     reason = extra.get("abstain_reason")
     conflict = bool(jsd is not None and jsd >= conflict_threshold)
+    if not mock and "conflict_alert" in extra:
+        # Frozen v2.2 carries its exact strict-threshold decision. JSD remains
+        # recomputed from the exposed distributions for the public API.
+        flag = extra["conflict_alert"]
+        if type(flag) is not bool or (flag and jsd is None):
+            raise ValueError("Invalid frozen conflict alert")
+        if jsd is not None and abs(jsd - 0.25) > 1e-6 and flag != (jsd > 0.25):
+            raise ValueError("Frozen conflict alert inconsistent with modality evidence")
+        conflict = flag
     if mock:
         if gate is None:
             gate = 0.35 if has_text else 0.0

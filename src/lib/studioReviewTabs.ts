@@ -1,3 +1,4 @@
+import { assessmentBlock } from '../../shared/qaCompletion'
 import { isUncertainCreationError } from '@/lib/callsQueue'
 import { buildReviewRequestBody, type ReviewDraftState } from '@/lib/contract'
 import type { AuditLogEntry, CallDetail, MomentDto, MomentReviewPatch } from '@/types/api'
@@ -29,7 +30,9 @@ export function getMomentDraftSafety(call: CallDetail, draft: ReviewDraftState) 
 
 export interface QaReviewGuardOptions {
   callStatus: CallDetail['status']
-  pendingResolutionIds: readonly string[]
+  opStatus: CallDetail['opStatus']
+  emoStatus: CallDetail['emoStatus']
+  hasFlaggedEvidence: boolean
   hasOpenInlineEdit: boolean
   isSaving: boolean
   disabled?: boolean
@@ -58,9 +61,9 @@ export function getQaSaveBlockReason(opts: QaReviewGuardOptions): string | null 
 }
 
 export function getQaCompletionBlockReason(opts: QaReviewGuardOptions): string | null {
-  return commonReviewBlock(opts) ?? (opts.pendingResolutionIds.length > 0
-    ? `Còn ${opts.pendingResolutionIds.length} lượt thoại (ABSTAIN hoặc đã sửa transcript) chưa được QA chốt nhãn.`
-    : opts.alreadyReviewed && opts.isDirty === false ? 'Cuộc gọi đã được hoàn tất; chưa có thay đổi mới.' : null)
+  return commonReviewBlock(opts) ??
+    assessmentBlock(opts.opStatus, opts.emoStatus, opts.hasFlaggedEvidence)?.message ??
+    (opts.alreadyReviewed && opts.isDirty === false ? 'Cuộc gọi đã được hoàn tất, chưa có thay đổi mới.' : null)
 }
 
 /** Same classification as a creation mutation, but the caller must use this only for an actual submitted request. */

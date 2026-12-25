@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { type KeyboardEvent, type MouseEvent, useCallback, useEffect, useMemo, useRef, useState, memo } from 'react'
 import { AlertCircle, Loader2, Pause, Play, RotateCcw, SkipBack, SkipForward, Volume2, VolumeX } from 'lucide-react'
 import { callAudioUrl, isAbortError } from '@/lib/api'
 import { formatSecondsClock } from '@/lib/contract'
@@ -20,7 +20,7 @@ const RATES = [0.75, 1, 1.25, 1.5, 2] as const
 const positiveDuration = (v: number | undefined): number => v != null && Number.isFinite(v) && v > 0 ? v : 0
 
 /** Changing call/media identity resets the playback session, not ordinary API refreshes. */
-export function StudioAudioPlayer(props: StudioAudioPlayerProps) {
+function StudioAudioPlayerImpl(props: StudioAudioPlayerProps) {
   return <CallAudioSession key={props.call.id} {...props} />
 }
 
@@ -34,7 +34,23 @@ function CallAudioSession(props: StudioAudioPlayerProps) {
 function AudioSession({ call, currentTime, timelineDuration, seekRequest, onTimeUpdate, onDurationResolved, cursor }: StudioAudioPlayerProps & { cursor: StudioSeekCursor }) {
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const [seekController] = useState(() => createStudioSeekController(call.id, cursor))
+  const stopAt = useRef<number | undefined>(undefined)
   const [playing, setPlaying] = useState(false)
+  // Native timeupdate alone can be several hundred milliseconds late.
+  const checkBoundary = useCallback((el: HTMLAudioElement) => {
+    const end = stopAt.current
+    if (end !== undefined && !el.seeking && el.currentTime >= end) {
+      stopAt.current = undefined
+      el.pause()
+      el.currentTime = end
+    }
+  }, [])
+  useEffect(() => {
+    const el = audioRef.current
+    if (!playing || !el) return
+    const timer = window.setInterval(() => checkBoundary(el), 20)
+    return () => window.clearInterval(timer)
+  }, [playing, checkBoundary])
   const [loading, setLoading] = useState(Boolean(call.hasAudio && call.audioUrl))
   const [muted, setMuted] = useState(false)
   const [rateIndex, setRateIndex] = useState(1)
@@ -76,12 +92,14 @@ function AudioSession({ call, currentTime, timelineDuration, seekRequest, onTime
     const command = seekController.take(el.duration, true)
     if (!command) return false
     try {
+      stopAt.current = command.stopAt
       el.currentTime = command.time
       setActionError(null)
       callbacks.current.onTimeUpdate(el.currentTime)
       if (command.autoPlay) requestPlay(el)
       return true
     } catch {
+      stopAt.current = undefined
       setActionError('Không tua được đến mốc đã chọn. Hãy thử lại sau khi âm thanh tải xong.')
       return false
     }
@@ -112,6 +130,7 @@ function AudioSession({ call, currentTime, timelineDuration, seekRequest, onTime
   }
   function reloadAudio() {
     // Resume the last known position only. Never replay old autoplay requests.
+    stopAt.current = undefined
     seekController.queue(playhead)
     setMediaError(null)
     setActionError(null)
@@ -164,12 +183,13 @@ function AudioSession({ call, currentTime, timelineDuration, seekRequest, onTime
           onPlaying={() => { setPlaying(true); setLoading(false); setActionError(null) }}
           onPlay={() => setPlaying(true)}
           onPause={() => { setPlaying(false); setLoading(false) }}
-          onEnded={e => { setPlaying(false); setLoading(false); callbacks.current.onTimeUpdate(e.currentTarget.currentTime) }}
-          onTimeUpdate={e => callbacks.current.onTimeUpdate(e.currentTarget.currentTime)}
+          onEnded={e => { stopAt.current = undefined; setPlaying(false); setLoading(false); callbacks.current.onTimeUpdate(e.currentTarget.currentTime) }}
+          onTimeUpdate={e => { checkBoundary(e.currentTarget); callbacks.current.onTimeUpdate(e.currentTarget.currentTime) }}
           onSeeked={e => callbacks.current.onTimeUpdate(e.currentTarget.currentTime)}
           onError={() => {
             setLoading(false)
             setPlaying(false)
+            stopAt.current = undefined
             seekController.clear()
             setMediaError('Không thể tải hoặc giải mã tệp âm thanh từ máy chủ.')
           }}
@@ -228,3 +248,5 @@ function AudioSession({ call, currentTime, timelineDuration, seekRequest, onTime
     </section>
   )
 }
+
+export const StudioAudioPlayer = memo(StudioAudioPlayerImpl)

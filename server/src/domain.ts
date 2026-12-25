@@ -1,3 +1,4 @@
+import { scoreParts } from '../../shared/workflow'
 // Domain model + pure logic shared by pipeline, review and analytics.
 // Nothing in this file touches the database or the network.
 
@@ -14,7 +15,7 @@ export const EMOTION_LABELS_VI: Record<Emotion, string> = {
 
 export type Speaker = 'agent' | 'customer' | 'unknown'
 export type Agreement = 'high' | 'partial' | 'conflict'
-export type Priority = 'low' | 'medium' | 'high'
+export type Priority = 'low' | 'medium' | 'high' | 'unscored'
 export type ReviewStatus = 'unreviewed' | 'in_progress' | 'reviewed'
 export type ProcessingStatus = 'queued' | 'processing' | 'ready' | 'failed'
 export type Provenance = 'mock' | 'real' | 'imported'
@@ -22,9 +23,9 @@ export type CallSource = 'upload' | 'transcript_import' | 'results_import'
 export type SpeakerSource = 'channel' | 'model' | 'provided' | 'mock' | 'unassigned'
 
 export type Decision = 'AUTO_ACCEPT' | 'ABSTAIN'
-export const OP_STATUSES = ['unassessed', 'compliant', 'minor_issue', 'violation'] as const
+export const OP_STATUSES = ['unassessed', 'compliant', 'minor_issue', 'violation', 'inconclusive'] as const
 export type OpStatus = (typeof OP_STATUSES)[number]
-export const EMO_STATUSES = ['unassessed', 'confirmed_calm', 'customer_frustrated', 'escalated_risk'] as const
+export const EMO_STATUSES = ['unassessed', 'confirmed_calm', 'customer_frustrated', 'escalated_risk', 'inconclusive'] as const
 export type EmoStatus = (typeof EMO_STATUSES)[number]
 
 export type StageKey = 'validate' | 'transcribe' | 'diarize' | 'emotion' | 'finalize'
@@ -35,6 +36,8 @@ export interface StageEntry {
   state: StageState
   startedAt?: string
   endedAt?: string
+  /** Measured in the inference process, absent for legacy responses and skipped stages. */
+  inferenceMs?: number
   detail?: string
 }
 
@@ -115,6 +118,7 @@ export interface Moment {
   fromEmotion: Emotion | null
   description: string
   utteranceIds: string[]
+  spokenSeconds?: number
 }
 
 export const isNegative = (e: Emotion | null | undefined): boolean => e === 'sad' || e === 'angry'
@@ -163,6 +167,42 @@ const CONF_RECOVERY = 0.5
 const CONF_HIGH = 0.85
 const SUSTAINED_MIN_RUN = 3
 const SUSTAINED_MIN_SECONDS = 20
+// A brief pause can separate two customer turns. Silence never adds speech time.
+export const MAX_NEGATIVE_GAP_SECONDS = 3
+
+type Interval = Pick<Utterance, 'start' | 'end'>
+function validInterval(u: Interval) {
+  return Number.isFinite(u.start) && Number.isFinite(u.end) && u.start >= 0 && u.end > u.start
+}
+
+/** Union of intervals ordered by start. Overlaps, including nested spans, count once. */
+function spokenSeconds(ordered: Interval[]): number {
+  let right = 0
+  let seconds = 0
+  for (const u of ordered) {
+    seconds += Math.max(0, u.end - Math.max(u.start, right))
+    right = Math.max(right, u.end)
+  }
+  return seconds
+}
+
+function durationStats(ordered: Utterance[], label: (u: Utterance) => Emotion | null) {
+  const labelled = ordered.filter(u => validInterval(u) && label(u) != null)
+  const seconds = spokenSeconds(labelled)
+  const negativeSeconds = spokenSeconds(labelled.filter(u => isNegative(label(u))))
+  return { seconds, negativeSeconds, ratio: seconds > 0 ? Math.min(1, negativeSeconds / seconds) : null }
+}
+
+const modelLabel = (u: Utterance) => usablePrediction(u) ? u.fused!.emotion : null
+export function negativeDurations(utterances: Utterance[]) {
+  const ordered = [...utterances].sort((a,b) => a.start - b.start)
+  const customer = ordered.filter(u => u.speaker === 'customer')
+  return {
+    modelCustomer: durationStats(customer, modelLabel),
+    finalCustomer: durationStats(customer, finalEmotion),
+    modelAll: durationStats(ordered, modelLabel),
+  }
+}
 
 const fmtClock = (s: number): string => {
   const m = Math.floor(s / 60)
@@ -173,14 +213,13 @@ const fmtClock = (s: number): string => {
 export function detectMoments(utterances: Utterance[]): Moment[] {
   const moments: Moment[] = []
   const ordered = [...utterances].sort((a, b) => a.start - b.start)
-  const hasCustomer = ordered.some((u) => u.speaker === 'customer')
-  const arc = ordered.filter((u) => hasCustomer ? u.speaker === 'customer' : true)
-  const subject = hasCustomer ? 'Khách hàng' : 'Người nói (chưa xác định vai trò)'
+  const arc = ordered.filter(u => u.speaker === 'customer')
+  const subject = 'Khách hàng'
 
   for (let i = 1; i < arc.length; i++) {
     const prev = arc[i - 1]
     const cur = arc[i]
-    if (!usablePrediction(prev) || !usablePrediction(cur) || (!hasCustomer && prev.speaker !== cur.speaker)) continue
+    if (!usablePrediction(prev) || !usablePrediction(cur) || !validInterval(prev) || !validInterval(cur)) continue
     const p = prev.fused!
     const c = cur.fused!
     if (c.emotion === p.emotion) continue
@@ -221,31 +260,31 @@ export function detectMoments(utterances: Utterance[]): Moment[] {
     }
   }
 
-  // Sustained negative runs
   let run: Utterance[] = []
-  const flush = () => {
+  let runEnd = 0
+  function flush(splitByGap = false) {
     if (run.length === 0) return
-    const span = run[run.length - 1].end - run[0].start
-    if (run.length >= SUSTAINED_MIN_RUN || span >= SUSTAINED_MIN_SECONDS) {
-      const dominant = run.some((u) => u.fused!.emotion === 'angry') ? 'angry' : 'sad'
+    const seconds = spokenSeconds(run)
+    if (run.length >= SUSTAINED_MIN_RUN || seconds >= SUSTAINED_MIN_SECONDS) {
+      // A shortened prefix must not inherit a review of a longer, pre-upgrade span.
+      const id = 'sustained_negative:' + run[0].id + (splitByGap ? ':' + run[run.length - 1].id : '')
       moments.push({
-        id: `sustained_negative:${run[0].id}`,
-        type: 'sustained_negative',
-        start: run[0].start,
-        end: run[run.length - 1].end,
-        emotion: dominant,
+        id, type: 'sustained_negative', start: run[0].start, end: runEnd,
+        emotion: run.some(u => u.fused!.emotion === 'angry') ? 'angry' : 'sad',
         fromEmotion: null,
-        description: `Cảm xúc tiêu cực kéo dài ${Math.round(span)} giây qua ${run.length} câu (${fmtClock(run[0].start)}–${fmtClock(run[run.length - 1].end)}).`,
-        utteranceIds: run.map((u) => u.id),
+        spokenSeconds: seconds,
+        description: `Khách hàng có ${run.length} lượt tiêu cực, tổng thời gian nói ${Number(seconds.toFixed(2))} giây trong khoảng ${fmtClock(run[0].start)}–${fmtClock(runEnd)}.`,
+        utteranceIds: run.map(u => u.id),
       })
     }
     run = []
+    runEnd = 0
   }
   for (const u of arc) {
-    if (!usablePrediction(u)) { flush(); continue }
-    if (!hasCustomer && run.length && run[run.length - 1].speaker !== u.speaker) flush()
-    if (isNegative(u.fused!.emotion)) run.push(u)
-    else flush()
+    if (!validInterval(u) || !isNegative(modelLabel(u))) { flush(); continue }
+    if (run.length && u.start - runEnd > MAX_NEGATIVE_GAP_SECONDS) flush(true)
+    run.push(u)
+    runEnd = Math.max(runEnd, u.end)
   }
   flush()
 
@@ -271,9 +310,10 @@ export function detectMoments(utterances: Utterance[]): Moment[] {
 
 export interface CallDerived {
   priority: Priority
-  riskScore: number // 0..100
+  riskScore: number | null // 0..85, null if no usable customer speech
   dominantEmotion: Emotion | null
-  negativeRatio: number
+  negativeRatio: number | null
+  customerModelSeconds: number
   momentCount: number
   escalationCount: number
   recoveryCount: number
@@ -283,73 +323,27 @@ export interface CallDerived {
   avgConfidence: number | null
 }
 
-export function priorityScore(
-  d: Pick<CallDerived, 'negativeRatio' | 'escalationCount' | 'disagreementCount'>,
-  sustained: number,
-  abstainRatio = 0,
-): number {
-  const base =
-    40 * Math.min(d.negativeRatio / 0.5, 1) +
-    20 * (Math.min(d.escalationCount, 2) / 2) +
-    25 * (sustained > 0 ? 1 : 0) +
-    15 * (Math.min(d.disagreementCount, 3) / 3)
-  const uncertBonus = Math.min(10, Math.round(clamp01(abstainRatio) * 15))
-  return Math.min(100, Math.round(base + uncertBonus))
+// Original business weights and thresholds. No bonus for model uncertainty.
+export function priorityScore(negativeRatio: number | null, escalations: number, sustained: boolean): number | null {
+  return scoreParts(negativeRatio, escalations, sustained)?.reduce((a,b)=>a+b,0) ?? null
 }
 
 export function derive(utterances: Utterance[]): CallDerived {
-  const predicted = utterances.filter((u) => u.fused)
-  if (predicted.length === 0) {
-    return {
-      priority: 'low',
-      riskScore: 0,
-      dominantEmotion: null,
-      negativeRatio: 0,
-      momentCount: 0,
-      escalationCount: 0,
-      recoveryCount: 0,
-      disagreementCount: 0,
-      abstainCount: 0,
-      conflictCount: 0,
-      avgConfidence: null,
-    }
-  }
+  const predicted = utterances.filter(u => u.fused)
   const moments = detectMoments(utterances)
-  const hasCustomer = predicted.some((u) => u.speaker === 'customer')
-  const basis = (hasCustomer ? predicted.filter((u) => u.speaker === 'customer') : predicted).filter(usablePrediction)
-
-  const weight = (u: Utterance) => Math.max(u.end - u.start, 0.5)
-  const totalW = basis.reduce((a, u) => a + weight(u), 0)
-  const negW = basis.filter((u) => isNegative(u.fused!.emotion)).reduce((a, u) => a + weight(u), 0)
-  const negativeRatio = totalW > 0 ? negW / totalW : 0
-
-  const tally: Record<Emotion, number> = { neutral: 0, happy: 0, sad: 0, angry: 0 }
-  for (const u of basis) tally[u.fused!.emotion] += weight(u)
-  const dominantEmotion = basis.length ? (Object.entries(tally).sort((a, b) => b[1] - a[1])[0][0] as Emotion) : null
-
-  const escalationCount = moments.filter((m) => m.type === 'escalation').length
-  const recoveryCount = moments.filter((m) => m.type === 'recovery').length
-  const conflictCount = predicted.filter(hasModalConflict).length
-  const disagreementCount = conflictCount
-  const abstainCount = predicted.filter((u) => u.decision === 'ABSTAIN').length
-  const sustained = moments.filter((m) => m.type === 'sustained_negative').length
-  const avgConfidence = predicted.reduce((a, u) => a + u.fused!.confidence, 0) / predicted.length
-
-  const abstainRatio = abstainCount / predicted.length
-  const riskScore = priorityScore({ negativeRatio, escalationCount, disagreementCount }, sustained, abstainRatio)
-  const priority: Priority = riskScore >= 50 ? 'high' : riskScore >= 25 ? 'medium' : 'low'
-
-  return {
-    priority,
-    riskScore,
-    dominantEmotion,
-    negativeRatio,
-    momentCount: moments.length,
-    escalationCount,
-    recoveryCount,
-    disagreementCount,
-    abstainCount,
-    conflictCount,
-    avgConfidence,
-  }
+  const basis = predicted.filter(u => u.speaker === 'customer' && usablePrediction(u) && validInterval(u))
+    .sort((a,b) => a.start - b.start)
+  const { seconds: customerModelSeconds, ratio: negativeRatio } = durationStats(basis, modelLabel)
+  // Compare speech time by class, avoiding double-counting repeated overlapping spans.
+  const tallies = EMOTIONS.map(emotion => ({emotion, seconds:spokenSeconds(basis.filter(u => u.fused!.emotion === emotion))}))
+  const dominantEmotion = basis.length ? tallies.sort((a,b) => b.seconds - a.seconds)[0].emotion : null
+  const escalationCount = moments.filter(m => m.type === 'escalation').length
+  const recoveryCount = moments.filter(m => m.type === 'recovery').length
+  const conflictCount = utterances.filter(hasModalConflict).length
+  const abstainCount = utterances.filter(u => u.decision === 'ABSTAIN').length
+  const avgConfidence = predicted.length ? predicted.reduce((a,u) => a + u.fused!.confidence, 0) / predicted.length : null
+  const riskScore = priorityScore(negativeRatio, escalationCount, moments.some(m => m.type === 'sustained_negative'))
+  const priority: Priority = riskScore == null ? 'unscored' : riskScore >= 50 ? 'high' : riskScore >= 25 ? 'medium' : 'low'
+  return { priority, riskScore, dominantEmotion, negativeRatio, customerModelSeconds, momentCount: moments.length,
+    escalationCount, recoveryCount, disagreementCount: conflictCount, abstainCount, conflictCount, avgConfidence }
 }

@@ -4,6 +4,7 @@ import { loadConfig } from './config'
 import { openDb } from './db'
 import { HttpInferenceClient } from './inference/client'
 import { Pipeline } from './pipeline'
+import { cleanupStaleUploads } from './startup-cleanup'
 
 const config = loadConfig({authDisabled:false})
 fs.mkdirSync(config.uploadsDir, { recursive: true })
@@ -11,8 +12,10 @@ const db = openDb(config.dbFile)
 const client = new HttpInferenceClient(config.inferenceUrl, config.inferenceApiKey)
 const pipeline = new Pipeline(db, config, client, (m, e) => console.error(`[pipeline] ${m}`, e ?? ''))
 const app = createApp({ db, config, client, pipeline })
-pipeline.resume()
 const server = app.listen(config.port, config.host, () => {
+  // Resume only after successfully binding our port.
+  cleanupStaleUploads(config.uploadsDir)
+  pipeline.resume()
   console.log(`[api] http://${config.host}:${config.port}  db=${config.dbFile}  inference=${config.inferenceUrl} (${config.inferenceTransport})`)
 })
 

@@ -137,31 +137,31 @@ export function UploadCallModal({ open, defaultTab = 'upload', onOpenChange, onS
             <TabsTrigger value="upload" disabled={disabled} className="gap-1.5 whitespace-normal"><FileAudio className="h-4 w-4 shrink-0" />Tải tệp ghi âm</TabsTrigger>
             <TabsTrigger value="import" disabled={disabled} className="gap-1.5 whitespace-normal"><FileJson className="h-4 w-4 shrink-0" />Nhập JSON/CSV</TabsTrigger>
           </TabsList>
-          <p className="mt-2 text-xs text-slate-500">Đổi tab sẽ bỏ lựa chọn tệp hiện tại; thông tin cuộc gọi được giữ lại.</p>
+          <p className="mt-2 text-xs text-slate-400">Đổi tab sẽ bỏ lựa chọn tệp hiện tại; thông tin cuộc gọi được giữ lại.</p>
           <form onSubmit={(e) => void handleSubmit(e)} className="mt-4 space-y-4">
             <fieldset disabled={disabled} className="min-w-0 space-y-4">
               <TabsContent value="upload" className="mt-0 space-y-4">
                 <div className="space-y-1.5">
-                  <label htmlFor={`${uid}-audio`} className="text-sm font-medium">Tệp ghi âm <span className="text-rose-600">*</span></label>
+                  <label htmlFor={`${uid}-audio`} className="text-sm font-medium">Tệp ghi âm <span className="text-rose-300">*</span></label>
                   <Input id={`${uid}-audio`} type="file" accept={AUDIO_ACCEPT} onChange={(e) => chooseFile(setAudioFile, e.target.files?.[0] ?? null)} />
-                  <p className="text-xs text-slate-500">WAV, MP3, M4A · giới hạn mặc định 300 MiB. Máy chủ có thể đặt giới hạn thấp hơn.</p>
+                  <p className="text-xs text-slate-400">WAV, MP3, M4A · giới hạn mặc định 300 MiB. Máy chủ có thể đặt giới hạn thấp hơn.</p>
                 </div>
                 <div className="space-y-1.5">
                   <label htmlFor={`${uid}-transcript`} className="text-sm font-medium">Transcript có sẵn (tùy chọn)</label>
                   <Input id={`${uid}-transcript`} type="file" accept={DATA_ACCEPT} onChange={(e) => chooseFile(setTranscriptFile, e.target.files?.[0] ?? null)} />
-                  <p className="text-xs text-slate-500">JSON/CSV tối đa 16 MiB. Nếu có transcript hợp lệ, bỏ qua ASR; mô hình vẫn phân tích cảm xúc.</p>
+                  <p className="text-xs text-slate-400">JSON/CSV tối đa 16 MiB. Nếu có transcript hợp lệ, bỏ qua ASR; mô hình vẫn phân tích cảm xúc.</p>
                 </div>
               </TabsContent>
               <TabsContent value="import" className="mt-0 space-y-4">
                 <div className="space-y-1.5">
-                  <label htmlFor={`${uid}-results`} className="text-sm font-medium">Tệp kết quả <span className="text-rose-600">*</span></label>
+                  <label htmlFor={`${uid}-results`} className="text-sm font-medium">Tệp kết quả <span className="text-rose-300">*</span></label>
                   <Input id={`${uid}-results`} type="file" accept={DATA_ACCEPT} onChange={(e) => chooseFile(setResultsFile, e.target.files?.[0] ?? null)} />
-                  <p className="text-xs text-slate-500">JSON/CSV tối đa 16 MiB. Nguồn luôn là imported; không phục hồi verdict QA cũ. Dùng JSON evidence để nhập lại đầy đủ metadata.</p>
+                  <p className="text-xs text-slate-400">JSON/CSV tối đa 16 MiB. Nguồn luôn là imported; không phục hồi verdict QA cũ. Dùng JSON evidence để nhập lại đầy đủ metadata.</p>
                 </div>
                 <div className="space-y-1.5">
                   <label htmlFor={`${uid}-import-audio`} className="text-sm font-medium">Ghi âm đi kèm (tùy chọn)</label>
                   <Input id={`${uid}-import-audio`} type="file" accept={AUDIO_ACCEPT} onChange={(e) => chooseFile(setImportAudioFile, e.target.files?.[0] ?? null)} />
-                  <p className="text-xs text-slate-500">WAV, MP3, M4A · mặc định tối đa 300 MiB.</p>
+                  <p className="text-xs text-slate-400">WAV, MP3, M4A · mặc định tối đa 300 MiB.</p>
                 </div>
               </TabsContent>
               {(tab === 'upload' || importAudioFile !== null) && (
@@ -169,16 +169,16 @@ export function UploadCallModal({ open, defaultTab = 'upload', onOpenChange, onS
                   <legend className="text-sm font-medium">Kênh nhân viên (nếu âm thanh là stereo)</legend>
                   <div className="grid grid-cols-2 gap-2">
                     {([0, 1] as const).map((channel) => (
-                      <label key={channel} className={`flex cursor-pointer items-start gap-2 rounded-lg border p-3 text-xs ${agentChannel === channel ? 'border-blue-500 bg-blue-50 text-blue-900' : 'border-slate-200 bg-white text-slate-700'}`}>
+                      <label key={channel} className={`flex cursor-pointer items-start gap-2 rounded-lg border p-3 text-xs ${agentChannel === channel ? 'border-blue-500 bg-blue-500/10 text-blue-300' : 'border-slate-700/80 bg-card text-slate-200'}`}>
                         <input type="radio" name={`${uid}-channel`} value={channel} checked={agentChannel === channel} onChange={() => setAgentChannel(channel)} className="mt-0.5 accent-blue-600" />
                         <span><strong>Kênh {channel === 0 ? 'trái (0)' : 'phải (1)'}</strong><span className="block mt-1">= Nhân viên</span></span>
                       </label>
                     ))}
                   </div>
-                  <p className="text-xs text-slate-500">Máy chủ xác định số kênh thực tế. Với mono, không suy ra vai từ lựa chọn này.</p>
+                  <p className="text-xs text-slate-400">Máy chủ xác định số kênh thực tế. Với mono, không suy ra vai từ lựa chọn này.</p>
                 </fieldset>
               )}
-              <div className="grid gap-3 border-t border-slate-100 pt-3 sm:grid-cols-2">
+              <div className="grid gap-3 border-t border-slate-700/80 pt-3 sm:grid-cols-2">
                 <div className="space-y-1 sm:col-span-2">
                   <label htmlFor={`${uid}-title`} className="text-sm font-medium">Tiêu đề (tùy chọn)</label>
                   <Input id={`${uid}-title`} maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="VD: Khiếu nại giao hàng" />
@@ -194,13 +194,13 @@ export function UploadCallModal({ open, defaultTab = 'upload', onOpenChange, onS
               </div>
             </fieldset>
             {errorMessage && (
-              <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">
+              <div role="alert" className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-300">
                 <div className="flex items-start gap-2 font-medium"><AlertCircle className="h-4 w-4 shrink-0" /><span>{errorMessage}</span></div>
                 {apiError?.details?.length ? <ul className="mt-2 list-disc space-y-1 pl-6">{apiError.details.map((detail, i) => <li key={i}>{detail}</li>)}</ul> : null}
                 {uncertain && <p className="mt-2 font-medium">Có thể máy chủ đã nhận cuộc gọi. Đóng hộp thoại và kiểm tra hàng đợi trước khi tải lại để tránh tạo bản ghi trùng.</p>}
               </div>
             )}
-            {isSubmitting && <p role="status" className="text-xs text-slate-600">Đang gửi tệp tới API. Đây chưa phải tiến trình phân tích. Vui lòng không tải lại trang.</p>}
+            {isSubmitting && <p role="status" className="text-xs text-slate-300">Đang gửi tệp tới API. Đây chưa phải tiến trình phân tích. Vui lòng không tải lại trang.</p>}
             <DialogFooter>
               <Button type="button" variant="outline" disabled={isSubmitting} onClick={() => handleClose(false)}>{uncertain ? 'Đóng để kiểm tra' : 'Hủy'}</Button>
               <Button type="submit" disabled={disabled} className="gap-1.5"><Upload className="h-4 w-4" />{isSubmitting ? 'Đang gửi...' : tab === 'upload' ? 'Tải lên & xử lý' : 'Nhập dữ liệu'}</Button>

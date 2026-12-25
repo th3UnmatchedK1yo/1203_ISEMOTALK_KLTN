@@ -1,0 +1,426 @@
+.isemo-home {
+  --ink: #081329;
+  --paper: #f6f7ff;
+  --muted: #bac9e0;
+  --lake: #97e8ea;
+  --rim: rgba(180, 210, 250, 0.19);
+  --edge: clamp(22px, 5.5vw, 110px);
+  background: var(--ink);
+  color: var(--paper);
+  overflow: clip;
+  font: 400 15px/1.6 var(--font-body);
+}
+.isemo-home > header,
+.isemo-home footer,
+.intro-bottom {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 26px var(--edge);
+  position: relative;
+  z-index: 3;
+}
+.isemo-home > header {
+  position: absolute;
+  inset: 0 0 auto;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  font-size: 14px;
+}
+.intro-logo {
+  display: inline-flex;
+  gap: 10px;
+  align-items: center;
+  justify-self: start;
+  font-size: 21px;
+  letter-spacing: -0.05em;
+  font-weight: 620;
+}
+.intro-logo svg {
+  width: 32px;
+  height: 32px;
+  color: var(--lake);
+}
+.isemo-home nav {
+  display: flex;
+  gap: 40px;
+  font-weight: 600;
+  color: #d0def3;
+}
+.isemo-home nav a:hover,
+.isemo-home footer a:hover {
+  color: var(--lake);
+}
+.isemo-home a:focus-visible,
+.isemo-home button:focus-visible {
+  outline: 2px solid #96fbea;
+  outline-offset: 5px;
+}
+.door,
+.action-intro,
+.intro-case aside button {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  border-radius: 999px;
+  transition:
+    transform 0.25s,
+    background 0.25s;
+}
+.door {
+  justify-self: end;
+  border: 1px solid #9cb4d16b;
+  padding: 10px 19px;
+  background: #ffffff06;
+}
+.door:hover,
+.intro-bottom button:hover {
+  background: #ffffff15;
+}
+.intro-hero {
+  isolation: isolate;
+  position: relative;
+  min-height: max(748px, 100svh);
+  display: grid;
+  place-items: center;
+  text-align: center;
+  overflow: hidden;
+  padding: 105px var(--edge) clamp(170px, 23svh, 320px);
+  background:
+    radial-gradient(ellipse 65% 65% at 52% 50%, #13285377, transparent),
+    linear-gradient(to bottom, #081128, #0b1935 64%, var(--ink));
+}
+.atmosphere {
+  position: absolute;
+  inset: auto 0 1%;
+  height: 53%;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 27% 42% at 9% 50%, #18d5e12e, transparent),
+    radial-gradient(ellipse 32% 45% at 92% 48%, #9185ff3b, transparent),
+    radial-gradient(ellipse 38% 23% at 51% 58%, #336dfe22, transparent);
+}
+.tide {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.tide g {
+  transform-origin: 50% 55%;
+  animation: sea-rise 9s ease-in-out infinite alternate;
+}
+.tide g:nth-of-type(2) {
+  animation-duration: 12s;
+  animation-delay: -7s;
+  animation-direction: alternate-reverse;
+}
+.tide g:nth-of-type(3) {
+  animation-duration: 8s;
+  animation-delay: -3s;
+}
+.tide g:last-child {
+  animation-duration: 14s;
+}
+.isemo-home[data-rest='true'] .tide g {
+  animation-play-state: paused;
+}
+@keyframes sea-rise {
+  0% {
+    transform: translate(-2%, 3%) scale(1.08, 0.94) rotate(1deg);
+  }
+  100% {
+    transform: translate(2%, -4%) scale(1.09, 1.16) rotate(-1.5deg);
+  }
+}
+.intro-copy {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+}
+.intro-label,
+.intro-kicker,
+.intro-process span,
+.intro-case aside span,
+.intro-bottom span {
+  font-size: 11px;
+  letter-spacing: 0.17em;
+  text-transform: uppercase;
+  font-weight: 580;
+  color: var(--lake);
+}
+.intro-label,
+.intro-kicker {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+}
+.intro-label:before,
+.intro-label:after,
+.intro-kicker:after {
+  content: '';
+  display: block;
+  width: 35px;
+  height: 1px;
+  background: #92fbf68c;
+}
+.isemo-home h1,
+.isemo-home h2,
+.isemo-home h3 {
+  font-family: var(--font-display);
+  font-weight: 600;
+  text-wrap: balance;
+}
+.isemo-home h1 {
+  font-size: clamp(52px, min(6.4vw, 9.7svh), 98px);
+  line-height: 1.26;
+  letter-spacing: -0.025em;
+  margin: 22px 0;
+}
+.isemo-home em {
+  position: relative;
+  display: inline-block;
+  isolation: isolate;
+  font-style: normal;
+  color: #a2efe7;
+}
+.isemo-home em::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: auto -0.05em 0.03em;
+  height: 0.29em;
+  border-radius: 50% 10% 48% 10%;
+  transform: rotate(-2deg);
+  background: linear-gradient(100deg, #4a99b775, #8379e28a);
+}
+.intro-copy p:nth-of-type(2),
+.intro-body > p {
+  max-width: 555px;
+  color: var(--muted);
+  font-size: clamp(16px, 1.28vw, 20px);
+  text-wrap: balance;
+  line-height: 1.7;
+}
+.action-intro {
+  margin-top: 31px;
+  color: #0a1934;
+  background: #eff8ff;
+  padding: 15px 24px;
+  gap: 24px;
+  font-size: 14px;
+  font-weight: 600;
+  box-shadow: 0 5px 50px #7baaf420;
+}
+.action-intro:hover {
+  background: #adfff3;
+  transform: translateY(-3px);
+}
+.intro-bottom {
+  position: absolute;
+  inset: auto 0 0;
+  color: #aec2dc;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+}
+.intro-bottom span {
+  justify-self: start;
+  color: #98aecb;
+  font-variant-numeric: tabular-nums;
+}
+.intro-bottom button,
+.intro-bottom a {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+}
+.intro-bottom button {
+  justify-self: end;
+  border: 1px solid var(--rim);
+  border-radius: 50%;
+}
+.intro-body {
+  max-width: 1320px;
+  margin: auto;
+  padding: clamp(58px, 8vw, 127px) var(--edge);
+  border-top: 1px solid var(--rim);
+}
+.intro-body h2 {
+  font-size: clamp(34px, 4.8vw, 72px);
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+  margin: 25px 0;
+}
+.intro-kicker span {
+  color: #899fc2;
+}
+.intro-case {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr;
+  border-radius: 28px;
+  border: 1px solid var(--rim);
+  overflow: hidden;
+  background: #0d1b37;
+  margin: 38px 0 18px;
+}
+.intro-case > div {
+  padding: 19px;
+  display: grid;
+  gap: 4px;
+}
+.intro-case > div button {
+  display: grid;
+  text-align: left;
+  gap: 7px;
+  padding: 19px 24px;
+  border: 1px solid transparent;
+  border-radius: 15px;
+}
+.intro-case > div button:hover {
+  background: #ffffff06;
+}
+.intro-case > div button[aria-pressed='true'] {
+  background: #162e4e;
+  border-color: #648fb780;
+}
+.intro-case > div button span {
+  color: #a7beda;
+  font-size: 12px;
+}
+.intro-case > div button[aria-pressed='true'] span {
+  color: var(--lake);
+}
+.intro-case aside {
+  display: flex;
+  align-items: start;
+  justify-content: center;
+  flex-direction: column;
+  gap: 22px;
+  padding: clamp(27px, 4.2vw, 60px);
+  background: radial-gradient(ellipse at 100% 80%, #46357c8c, transparent 75%), #102449;
+}
+.isemo-home h3 {
+  font-size: clamp(24px, 2.4vw, 34px);
+  letter-spacing: -0.04em;
+  line-height: 1.22;
+}
+.intro-case aside p,
+.intro-process p {
+  color: #c1cfe7;
+  line-height: 1.8;
+}
+.intro-case aside button {
+  color: #b3f2ee;
+  font-weight: 550;
+  padding: 6px 0;
+}
+.intro-body small,
+.isemo-home footer {
+  color: #99adca;
+  font-size: 13px;
+}
+.intro-body video {
+  margin-top: 38px;
+  width: 100%;
+  border-radius: 20px;
+}
+.intro-process {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5%;
+  margin-top: 62px;
+  margin-bottom: 22px;
+}
+.intro-process article {
+  border-top: 1px solid var(--rim);
+  padding: 24px 0;
+}
+.intro-process h3 {
+  margin: 25px 0 16px;
+}
+.isemo-home footer {
+  border-top: 1px solid var(--rim);
+}
+@media (max-width: 760px) {
+  .isemo-home > header {
+    display: flex;
+    font-size: 13px;
+    padding-block: 22px;
+  }
+  .isemo-home nav {
+    display: none;
+  }
+  .intro-logo {
+    font-size: 18px;
+    gap: 7px;
+  }
+  .intro-logo svg {
+    width: 26px;
+  }
+  .door {
+    padding: 8px 14px;
+    gap: 7px;
+  }
+  .intro-hero {
+    min-height: max(665px, 100svh);
+    padding: 100px 15px 26svh;
+  }
+  .isemo-home h1 {
+    font-size: clamp(28px, 9.4vw, 66px);
+    line-height: 1.25;
+    letter-spacing: -0.025em;
+    margin-block: 21px;
+  }
+  .intro-copy p:nth-of-type(2) {
+    max-width: 92%;
+    font-size: 15px;
+    line-height: 1.7;
+  }
+  .intro-label {
+    font-size: 10px;
+    gap: 8px;
+    letter-spacing: 0.12em;
+  }
+  .intro-label:after,
+  .intro-label:before {
+    width: 19px;
+  }
+  .atmosphere {
+    height: 37%;
+    bottom: 4%;
+    left: -25%;
+    right: -25%;
+  }
+  .intro-case,
+  .intro-process {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .intro-process {
+    margin-top: 30px;
+  }
+  .intro-case > div {
+    padding: 10px;
+  }
+  .intro-case > div button {
+    padding: 15px;
+  }
+  .intro-kicker {
+    letter-spacing: 0.1em;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  html:has(.isemo-home) {
+    scroll-behavior: auto;
+  }
+  .tide g {
+    animation: none;
+  }
+  .intro-bottom button {
+    visibility: hidden;
+  }
+  .isemo-home * {
+    transition: none;
+  }
+}

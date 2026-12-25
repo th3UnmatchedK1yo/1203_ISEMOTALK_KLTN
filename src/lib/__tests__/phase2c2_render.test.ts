@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { ApiError } from '@/lib/api'
-import { createInitialReviewDraft, getDraftPendingResolutionIds, hasDirtyDraft, patchDraftUtterance, previewDraftUtterances, type ReviewDraftState } from '@/lib/contract'
+import { buildReviewRequestBody, createInitialReviewDraft, getDraftPendingResolutionIds, hasDirtyDraft, patchDraftUtterance, previewDraftUtterances, type ReviewDraftState } from '@/lib/contract'
 import { MomentsAndSummaryTab } from '@/components/studio/MomentsAndSummaryTab'
 import { QaVerdictTab, type QaVerdictTabProps } from '@/components/studio/QaVerdictTab'
 import { AuditLogTab } from '@/components/studio/AuditLogTab'
@@ -136,7 +136,7 @@ describe('2C-2 Part 2 — native React static rendering',()=>{
     assert.match(html,/Top-1 confidence trung bình/)
     assert.match(html,/kể cả ABSTAIN/)
     assert.match(html,/N\/A/)
-    assert.match(html,/value="Cần xem  "/)
+    assert.match(html,/value="Cần xem {2}"/)
     assert.match(html,/Không liên quan/)
   })
   it('locks moment edits after role change but offers explicit undo of dirty review',()=>{
@@ -146,7 +146,7 @@ describe('2C-2 Part 2 — native React static rendering',()=>{
     assert.equal(disabledButton(html,'Liên quan'),true)
     assert.equal(disabledButton(html,'Hoàn tác nháp điểm nóng này'),false)
   })
-  it('allows draft save with pending ABSTAIN but blocks completion; bounds pending links',()=>{
+  it('allows draft save but blocks completion without OP/EMO and bounds pending links',()=>{
     const c=callFixture(),d=createInitialReviewDraft(c);d.overallNote='Nháp '
     const html=renderQa(c,d,{pendingResolutionIds:Array.from({length:100},(_,i)=>`u${i}`)})
     assert.equal(disabledButton(html,'Lưu nháp'),false)
@@ -174,4 +174,48 @@ describe('2C-2 Part 2 — native React static rendering',()=>{
     assert.match(wrong,/Không thể tải lịch sử audit/)
     assert.doesNotMatch(wrong,/qa_reviewer/)
   })
+})
+
+it('enables completion in the QA panel independently of ABSTAIN after both assessments', () => {
+  const c=callFixture(), draft=createInitialReviewDraft(c)
+  draft.opStatus='compliant'
+  assert.equal(disabledButton(renderQa(c,draft),'Hoàn tất thẩm định'),true)
+  draft.emoStatus='confirmed_calm'
+  const html=renderQa(c,draft)
+  assert.equal(disabledButton(html,'Hoàn tất thẩm định'),false)
+  assert.match(html,/Đi tới u0001/)
+  assert.doesNotMatch(html,/trước khi hoàn tất thẩm định/)
+})
+
+it('shows each duration basis and never substitutes agent speech for unknown customer evidence', () => {
+  const c=callFixture()
+  c.utterances[0].speaker='unknown'
+  c.negativeDurations={
+    modelCustomer:{seconds:0,negativeSeconds:0,ratio:null},finalCustomer:{seconds:0,negativeSeconds:0,ratio:null},
+    modelAll:{seconds:4,negativeSeconds:3,ratio:.75},
+  }
+  const html=renderToStaticMarkup(createElement(MomentsAndSummaryTab,{call:c,draftMoments:{},onPatchMoment:()=>{},onSeekMoment:()=>{}}))
+  assert.match(html,/Chưa xác định khách hàng/)
+  assert.match(html,/75\.0%/)
+  assert.doesNotMatch(html,/Nhánh dự phòng/)
+})
+
+it('edits only the follow-up on a completed assessment without opening a new draft',()=>{
+  const c=callFixture()
+  c.reviewStatus='reviewed'
+  c.opStatus='compliant'
+  c.emoStatus='confirmed_calm'
+  c.followUp={owner:'Lan',action:'Liên hệ',due:'2026-12-20',outcome:''}
+  const draft=createInitialReviewDraft(c)
+  assert.equal(hasDirtyDraft(c,draft),false)
+  draft.followUp.outcome='Đã liên hệ'
+  assert.equal(hasDirtyDraft(c,draft),true)
+  const body=buildReviewRequestBody(c,draft,false)
+  assert.equal(body.complete,undefined)
+  assert.equal(c.followUp.outcome,'')
+  assert.equal(body.followUp?.outcome,'Đã liên hệ')
+  const html=renderQa(c,draft,{onChangeFollowUp:()=>{}})
+  for(const label of ['Người phụ trách','Việc cần làm','Hạn xử lý','Kết quả','Lưu theo dõi']) assert.ok(html.includes(label),label)
+  draft.overallNote='Nội dung mới'
+  assert.equal(buildReviewRequestBody(c,draft,false).complete,false)
 })

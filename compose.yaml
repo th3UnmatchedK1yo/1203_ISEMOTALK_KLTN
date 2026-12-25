@@ -1,0 +1,39 @@
+name: isemotalk-demo
+services:
+  inference:
+    build:
+      context: .
+      target: inference
+    environment:
+      ISEMO_MODE: mock
+      ISEMO_ALLOW_PATH_ENDPOINTS: "0"
+      ISEMO_API_KEY: ${INFERENCE_API_KEY:?Set a private demo key}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+  web:
+    build:
+      context: .
+      target: web
+    depends_on:
+      inference:
+        condition: service_healthy
+    ports: ["127.0.0.1:3301:3001"]
+    volumes: ["demo:/data"]
+    environment:
+      NODE_ENV: development
+      ISEMO_DEMO_STATIC: "1"
+      HOST: 0.0.0.0
+      PORT: "3001"
+      ISEMO_DATA_DIR: /data
+      ISEMO_ADMIN_PASSWORD: ${ISEMO_ADMIN_PASSWORD:?Set a unique demo password}
+      ISEMO_QA_PASSWORD: ${ISEMO_QA_PASSWORD:?Set a second unique demo password}
+      INFERENCE_TRANSPORT: multipart
+      INFERENCE_BASE_URL: http://inference:8001
+      INFERENCE_API_KEY: ${INFERENCE_API_KEY:?Set a private demo key}
+      ISEMO_AUDIO_MINUTES_24H: "60"
+      ISEMO_MAX_ACTIVE_JOBS: "3"
+volumes:
+  demo:

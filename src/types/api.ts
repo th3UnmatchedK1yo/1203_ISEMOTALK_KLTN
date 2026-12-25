@@ -8,7 +8,7 @@ export type EmotionCounts = Record<Emotion, number>
 
 export type Speaker = 'agent' | 'customer' | 'unknown'
 export type Agreement = 'high' | 'partial' | 'conflict'
-export type Priority = 'low' | 'medium' | 'high'
+export type Priority = 'low' | 'medium' | 'high' | 'unscored'
 export type ReviewStatus = 'unreviewed' | 'in_progress' | 'reviewed'
 export type ProcessingStatus = 'queued' | 'processing' | 'ready' | 'failed'
 export type Provenance = 'mock' | 'real' | 'imported'
@@ -17,10 +17,10 @@ export type SpeakerSource = 'channel' | 'model' | 'provided' | 'mock' | 'unassig
 export type MetadataStatus = 'mock' | 'complete' | 'incomplete'
 export type Decision = 'AUTO_ACCEPT' | 'ABSTAIN'
 
-export const OP_STATUSES = ['unassessed', 'compliant', 'minor_issue', 'violation'] as const
+export const OP_STATUSES = ['unassessed', 'compliant', 'minor_issue', 'violation', 'inconclusive'] as const
 export type OpStatus = (typeof OP_STATUSES)[number]
 
-export const EMO_STATUSES = ['unassessed', 'confirmed_calm', 'customer_frustrated', 'escalated_risk'] as const
+export const EMO_STATUSES = ['unassessed', 'confirmed_calm', 'customer_frustrated', 'escalated_risk', 'inconclusive'] as const
 export type EmoStatus = (typeof EMO_STATUSES)[number]
 
 export type StageKey = 'validate' | 'transcribe' | 'diarize' | 'emotion' | 'finalize'
@@ -31,6 +31,8 @@ export interface StageEntry {
   state: StageState
   startedAt?: string
   endedAt?: string
+  /** Measured in the inference process, absent for legacy responses and skipped stages. */
+  inferenceMs?: number
   detail?: string
 }
 
@@ -95,6 +97,7 @@ export interface MomentDto {
   fromEmotion: Emotion | null
   description: string
   utteranceIds: string[]
+  spokenSeconds?: number
   relevance: boolean | null
   note: string
 }
@@ -112,6 +115,9 @@ export interface AuditLogEntry {
 
 /** Exact list item DTO returned by GET /api/calls (does not fabricate channels/peaks/stageLog). */
 export interface CallListItem {
+  hasSheet?:boolean
+  hasCustomer?:boolean
+  followUp?: import('../../shared/qaCompletion').FollowUp | null
   id: string
   title: string
   agentName: string
@@ -125,7 +131,7 @@ export interface CallListItem {
   progress: number
   error: string | null
   priority: Priority
-  /** Heuristic triage score (0..100), not SOP violation probability. null = uncomputed legacy. */
+  /** Heuristic triage score (0..85). null = insufficient customer data or uncomputed. */
   riskScore: number | null
   dominantEmotion: Emotion | null
   /** null when no usable concluded customer predictions exist (must render as N/A, not 0%). */
@@ -134,6 +140,7 @@ export interface CallListItem {
   disagreementCount: number
   abstainCount: number
   conflictCount: number
+  pendingLabelCount?: number
   unreviewedAbstainCount: number
   reviewStatus: ReviewStatus
   opStatus: OpStatus
@@ -145,6 +152,10 @@ export interface CallListItem {
 }
 
 export interface CallDetail extends CallListItem {
+  sheet?:import('../../shared/workflow').Sheet|null
+  negativeDurations?: Record<'modelCustomer' | 'finalCustomer' | 'modelAll', {
+    seconds: number; negativeSeconds: number; ratio: number | null
+  }>
   agentChannel: number
   channels: number | null
   speakerSource: SpeakerSource | null
@@ -174,9 +185,11 @@ export interface CallListQuery {
   opStatus?: OpStatus
   emoStatus?: EmoStatus
   attention?: boolean
+  labels?: boolean
+  followUp?: boolean
   abstain?: boolean
   conflict?: boolean
-  sort?: 'date' | 'title' | 'duration' | 'negative' | 'moments' | 'risk' | 'abstain' | 'conflict' | 'priority' | 'review' | 'status'
+  sort?: 'date' | 'pending' | 'due' | 'title' | 'duration' | 'negative' | 'moments' | 'risk' | 'abstain' | 'conflict' | 'priority' | 'review' | 'status'
   dir?: 'asc' | 'desc'
   page?: number
   pageSize?: number
@@ -211,12 +224,14 @@ export interface MomentReviewPatch {
 }
 
 export interface ReviewRequestBody {
+  sheet?:import('../../shared/workflow').Sheet
   baseVersion: number
   actor?: string
   utterances?: Record<string, UtteranceReviewPatch>
   moments?: Record<string, MomentReviewPatch>
   opStatus?: OpStatus
   emoStatus?: EmoStatus
+  followUp?: import('../../shared/qaCompletion').FollowUp | null
   overallNote?: string
   complete?: boolean
 }
@@ -265,6 +280,7 @@ export interface AnalyticsFilter {
 }
 
 export interface AnalyticsAttentionItem {
+  pendingLabelCount: number
   id: string
   title: string
   agentName: string
@@ -282,13 +298,14 @@ export interface AnalyticsAttentionItem {
 }
 
 export interface AnalyticsResponse {
+  workflow?:{complete:number;legacy:number;byOutcome:Record<string,number>;items:{key:string;pass:number;miss:number;na:number;unclear:number}[]}
   filter: AnalyticsFilter
   totals: { calls: number; utterances: number; durationSeconds: number }
   status: { ready: number; processing: number; failed: number }
   provenance: { mock: number; real: number; imported: number; unknown: number }
   inconsistentReviewed: number
   review: { unreviewed: number; in_progress: number; reviewed: number; completionRate: number }
-  priority: { high: number; medium: number; low: number }
+  priority: Record<Priority, number>
   modelCustomerEmotion: EmotionCounts
   customerEmotion: EmotionCounts
   humanCustomerEmotion: EmotionCounts
@@ -345,5 +362,7 @@ export interface AnalyticsResponse {
   daily: Array<{ date: string; calls: number; highPriority: number }>
   attentionTotal: number
   attention: AnalyticsAttentionItem[]
+  labelQueueTotal: number
+  labelQueue: AnalyticsAttentionItem[]
   recentAuditLogs: AuditLogEntry[]
 }

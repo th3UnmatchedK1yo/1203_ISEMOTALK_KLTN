@@ -1,5 +1,5 @@
 import { ApiError } from '@/lib/api'
-import { buildReviewRequestBody, hasDirtyDraft, getDraftPendingResolutionIds, type ReviewDraftState } from '@/lib/contract'
+import { buildReviewRequestBody, hasDirtyDraft, previewDraftUtterances, type ReviewDraftState } from '@/lib/contract'
 import { getMomentDraftSafety, getQaCompletionBlockReason, getQaSaveBlockReason } from '@/lib/studioReviewTabs'
 import type { CallDetail } from '@/types/api'
 
@@ -16,7 +16,8 @@ export function validateStudioSnapshot(c: CallDetail, id: string, expectedVersio
 }
 export function prepareStudioReview(call: CallDetail, draft: ReviewDraftState, complete: boolean, opts: {hasOpenInlineEdit:boolean; isSaving:boolean; versionConflict:boolean; reconciliationRequired:boolean; disabled?:boolean}) {
   const safety = getMomentDraftSafety(call,draft)
-  const guard = { ...opts, callStatus: call.status, pendingResolutionIds: getDraftPendingResolutionIds(call,draft), isDirty:hasDirtyDraft(call,draft), alreadyReviewed:call.reviewStatus==='reviewed', mixedMomentRoleEdits:safety.mixedMomentRoleEdits }
+  const guard = { ...opts, callStatus: call.status, opStatus: draft.opStatus, emoStatus: draft.emoStatus,
+    hasFlaggedEvidence: previewDraftUtterances(call,draft).some(u => u.flagged), isDirty:hasDirtyDraft(call,draft), alreadyReviewed:call.reviewStatus==='reviewed', mixedMomentRoleEdits:safety.mixedMomentRoleEdits }
   const blocked = complete ? getQaCompletionBlockReason(guard) : getQaSaveBlockReason(guard)
   if (blocked) throw new Error(blocked)
   return buildReviewRequestBody(call,draft,complete)

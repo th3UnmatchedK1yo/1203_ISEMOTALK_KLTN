@@ -1,3 +1,4 @@
+import { type Sheet, STEPS, outcomes } from '../../shared/workflow'
 import { stringify } from 'csv-stringify/sync'
 import type { DB } from './db'
 import {
@@ -31,7 +32,7 @@ function filteredCalls(db: DB, f: AnalyticsFilter): Row[] {
   if (f.from) (where.push('date(c.call_date) >= date(?)'), args.push(f.from))
   if (f.to) (where.push('date(c.call_date) <= date(?)'), args.push(f.to))
   const sql = `
-    SELECT c.*,
+    SELECT c.*, ${repo.QUEUE_SELECT},
       (SELECT COUNT(*) FROM utterances u WHERE u.call_id = c.id AND u.decision = 'ABSTAIN' AND u.review_decision IS NULL) AS unreviewed_abstain_count,
       (SELECT COUNT(*) FROM utterances u WHERE u.call_id = c.id AND u.fu_emotion IS NOT NULL AND u.orig_text IS NOT NULL AND u.orig_text != u.text AND u.review_decision IS NULL) AS unreviewed_edited_count
     FROM calls c ${where.length ? 'WHERE ' + where.join(' AND ') : ''}`
@@ -44,6 +45,20 @@ export function buildAnalytics(db: DB, f: AnalyticsFilter) {
   const calls = filteredCalls(db, f)
   const ready = calls.filter((c) => c.status === 'ready')
 
+  const workflow = {
+    complete:0, legacy:0,
+    byOutcome:Object.fromEntries(Object.keys(outcomes).map(k=>[k,0])),
+    items:STEPS.map(([key])=>({key,pass:0,miss:0,unclear:0,na:0})),
+  }
+  for(const c of ready) {
+    if(c.effective_review_status!=='reviewed')continue
+    if(!c.case_sheet){workflow.legacy++;continue}
+    const s:Sheet=JSON.parse(c.case_sheet)
+    if(s.needsReview || !s.outcome || s.schema!==1)continue
+    workflow.complete++
+    workflow.byOutcome[s.outcome]++
+    s.items.forEach((item,i)=>{if(item.result)workflow.items[i][item.result]++})
+  }
   const statusCounts = { ready: ready.length, processing: 0, failed: 0 }
   for (const c of calls) {
     if (c.status === 'failed') statusCounts.failed++
@@ -52,7 +67,7 @@ export function buildAnalytics(db: DB, f: AnalyticsFilter) {
 
   const review = { unreviewed: 0, in_progress: 0, reviewed: 0 }
   let inconsistentReviewed = 0
-  const priority = { high: 0, medium: 0, low: 0 }
+  const priority = { high: 0, medium: 0, low: 0, unscored: 0 }
   const provenance = { mock: 0, real: 0, imported: 0, unknown: 0 }
   const opStatusCounts = Object.fromEntries(OP_STATUSES.map((s) => [s, 0])) as Record<OpStatus, number>
   const emoStatusCounts = Object.fromEntries(EMO_STATUSES.map((s) => [s, 0])) as Record<EmoStatus, number>
@@ -60,8 +75,8 @@ export function buildAnalytics(db: DB, f: AnalyticsFilter) {
 
   for (const c of calls) provenance[(c.provenance as keyof typeof provenance) ?? 'unknown']++
   for (const c of ready) {
-    if (c.review_status === 'reviewed' && ((c.unreviewed_abstain_count ?? 0) > 0 || (c.unreviewed_edited_count ?? 0) > 0)) { review.in_progress++; inconsistentReviewed++ }
-    else review[c.review_status as keyof typeof review]++
+    if (c.review_status !== c.effective_review_status) inconsistentReviewed++
+    review[c.effective_review_status as keyof typeof review]++
     priority[c.priority as keyof typeof priority]++
     const op = (c.op_status as OpStatus) ?? 'unassessed'
     const em = (c.emo_status as EmoStatus) ?? 'unassessed'
@@ -206,24 +221,13 @@ export function buildAnalytics(db: DB, f: AnalyticsFilter) {
     }
   }
 
-  // Matches repo.ts: unreviewed ABSTAIN or unreviewed edited transcript ALWAYS surfaces,
-  // even if a legacy client previously marked the call reviewed.
-  const attentionRows = ready
-    .filter(
-      (c) =>
-        (c.unreviewed_abstain_count ?? 0) > 0 ||
-        (c.unreviewed_edited_count ?? 0) > 0 ||
-        (c.priority === 'high' && c.review_status !== 'reviewed'),
-    )
-    .sort(
-      (a, b) =>
-        (b.unreviewed_abstain_count ?? 0) - (a.unreviewed_abstain_count ?? 0) ||
-        (b.risk_score ?? -1) - (a.risk_score ?? -1) ||
-        (b.unreviewed_edited_count ?? 0) - (a.unreviewed_edited_count ?? 0) ||
-        b.negative_ratio - a.negative_ratio || String(a.id).localeCompare(String(b.id)),
-    )
-
-  const attention = attentionRows.slice(0, 8).map((c) => ({
+  const byRecent = (a: Row, b: Row) => String(b.call_date).localeCompare(String(a.call_date)) || String(a.id).localeCompare(String(b.id))
+  const attentionRows = ready.filter(c => c.business_attention)
+    .sort((a,b) => (b.risk_score ?? -1) - (a.risk_score ?? -1) || byRecent(a,b))
+  const labelRows = ready.filter(c => c.pending_label_count > 0)
+    .sort((a,b) => b.pending_label_count - a.pending_label_count || byRecent(a,b))
+  const queueItem = (c: Row) => ({
+      pendingLabelCount: c.pending_label_count,
       id: c.id,
       title: c.title,
       agentName: c.agent_name,
@@ -231,14 +235,14 @@ export function buildAnalytics(db: DB, f: AnalyticsFilter) {
       priority: c.priority,
       riskScore: c.risk_score ?? null,
       dominantEmotion: c.dominant_emotion ?? null,
-      negativeRatio: c.dominant_emotion == null ? null : c.negative_ratio,
+      negativeRatio: c.customer_model_seconds > 0 ? c.negative_ratio : null,
       momentCount: c.moment_count,
       abstainCount: c.abstain_count ?? 0,
       unreviewedAbstainCount: c.unreviewed_abstain_count ?? 0,
       unreviewedEditedCount: c.unreviewed_edited_count ?? 0,
       conflictCount: c.conflict_count ?? 0,
       provenance: c.provenance,
-    }))
+    })
 
   const opVsEmoMatrix: Array<{ opStatus: OpStatus; emoStatus: EmoStatus; count: number }> = []
   for (const op of OP_STATUSES) {
@@ -265,6 +269,7 @@ export function buildAnalytics(db: DB, f: AnalyticsFilter) {
     status: statusCounts,
     provenance,
     inconsistentReviewed,
+    workflow,
     review: { ...review, completionRate: ready.length ? review.reviewed / ready.length : 0 },
     priority,
     modelCustomerEmotion,
@@ -293,7 +298,9 @@ export function buildAnalytics(db: DB, f: AnalyticsFilter) {
     moments: { byType: momentsByType, relevance },
     modality: { utterancesWithBoth: withBoth, conflicts, assessed: conflictAssessed, unknown: withBoth - conflictAssessed, conflictRate: conflictAssessed ? conflicts / conflictAssessed : null, jsdAssessed, jsdConflicts, jsdConflictRate: jsdAssessed ? jsdConflicts / jsdAssessed : null, legacyAssessed, legacyConflicts },
     daily: days,
-    attention,
+    attention: attentionRows.slice(0,8).map(queueItem),
+    labelQueue: labelRows.slice(0,8).map(queueItem),
+    labelQueueTotal: labelRows.length,
     attentionTotal: attentionRows.length,
     recentAuditLogs,
   }
@@ -317,7 +324,7 @@ const REVIEW_COLUMNS = [
 ]
 
 export function exportReviewsCsv(db: DB, ids?: string[], provenance?: string): string {
-  let rows = db.prepare("SELECT * FROM calls WHERE status = 'ready' ORDER BY call_date, id").all() as Row[]
+  let rows = db.prepare(`SELECT c.*, (${repo.EFFECTIVE_REVIEW_SQL}) AS effective_review_status FROM calls c WHERE status = 'ready' ORDER BY call_date, id`).all() as Row[]
   if (ids?.length) rows = rows.filter((r) => ids.includes(r.id))
   if (provenance) rows = rows.filter((r) => r.provenance === provenance)
   const out: (string | number)[][] = [REVIEW_COLUMNS]
@@ -325,7 +332,7 @@ export function exportReviewsCsv(db: DB, ids?: string[], provenance?: string): s
     for (const u of repo.getUtterances(db, c.id)) {
       const origText = u.originalText ?? ''
       out.push([
-        safe(c.id), safe(c.title), safe(c.agent_name), safe(c.customer_name), safe(c.call_date), c.provenance ?? '', c.review_status,
+        safe(c.id), safe(c.title), safe(c.agent_name), safe(c.customer_name), safe(c.call_date), c.provenance ?? '', c.effective_review_status,
         safe(u.id), u.start, u.end, u.speaker, safe(u.text), safe(origText), u.originalSpeaker ?? '',
         u.acoustic?.emotion ?? '', conf(u.acoustic?.confidence), u.lexical?.emotion ?? '', conf(u.lexical?.confidence),
         u.fused?.emotion ?? '', conf(u.fused?.confidence), u.agreement ?? '',
@@ -345,9 +352,10 @@ export function exportReviewsCsv(db: DB, ids?: string[], provenance?: string): s
   return BOM + stringify(out)
 }
 
-export function exportFeedbackJsonl(db: DB, provenance?: string): string {
+export function exportFeedbackJsonl(db: DB, provenance?: string, callId?: string): string {
   let rows = db.prepare("SELECT * FROM calls WHERE status = 'ready' AND id NOT GLOB 'DEMO-[0-9][0-9][0-9][0-9]' ORDER BY call_date, id").all() as Row[]
   if (provenance) rows = rows.filter((r) => r.provenance === provenance)
+  if (callId) rows = rows.filter((r) => r.id === callId)
   const lines: string[] = []
   for (const c of rows) {
     for (const u of repo.getUtterances(db, c.id)) {
@@ -397,7 +405,15 @@ export function exportAnalyticsCsv(db: DB, f: AnalyticsFilter): string {
   const a = buildAnalytics(db, f)
   const rows: (string | number)[][] = [['section', 'key', 'value']]
   const add = (s: string, k: string, v: string | number | null) => rows.push([s, k, v ?? ''])
+  add('phieu_qa_v1','da_chot',a.workflow.complete)
+  add('phieu_qa_v1','cu_khong_co_phieu',a.workflow.legacy)
+  for(const [k,v] of Object.entries(a.workflow.byOutcome))add('ket_qua_cuoc_goi',k,v)
+  for(const item of a.workflow.items)for(const k of ['pass','miss','na','unclear'] as const)add('sop_'+item.key,k,item[k])
   add('tong_quan', 'so_cuoc_goi', a.totals.calls)
+  add('tong_quan', 'uu_tien_nghiep_vu', a.attentionTotal)
+  add('tong_quan', 'can_xem_lai_nhan', a.labelQueueTotal)
+  add('khach_hang_sau_qa', 'so_luot_co_nhan', a.usableCustomerUtterances)
+  add('khach_hang_sau_qa', 'ty_le_luot_tieu_cuc_pct', pct(a.finalCustomerNegativeRatio))
   add('tong_quan', 'so_cau_noi', a.totals.utterances)
   add('tong_quan', 'tong_thoi_luong_giay', Math.round(a.totals.durationSeconds))
   for (const [k, v] of Object.entries(a.status)) add('trang_thai_xu_ly', k, v)

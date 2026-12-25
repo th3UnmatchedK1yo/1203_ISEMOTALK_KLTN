@@ -1,23 +1,26 @@
 {
-  "name": "1203_kltn",
+  "name": "isemotalk",
   "private": true,
-  "version": "0.0.1",
+  "version": "0.3.0",
   "type": "module",
   "scripts": {
     "dev": "concurrently -n web,api,inference -c blue,green,magenta \"npm:dev:web\" \"npm:dev:api\" \"npm:dev:inference\"",
     "dev:web": "vite --config vite.config.ts --host 127.0.0.1 --port 5173 --strictPort",
     "dev:api": "tsx watch server/src/index.ts",
-    "dev:inference": "cd inference && .venv\\Scripts\\python -m uvicorn app.main:app --host 127.0.0.1 --port 8001",
+    "dev:inference": "node scripts/inference.mjs serve",
     "seed:demo": "tsx server/src/seed-cli.ts",
     "build": "tsc -b && vite build --config vite.config.ts",
     "typecheck:server": "tsc -p server/tsconfig.json",
-    "test": "vitest run",
-    "test:inference": "cd inference && .venv\\Scripts\\python -m pytest -q",
-    "lint": "eslint .",
-    "preview": "vite preview"
+    "test": "vitest run --config vitest.config.ts",
+    "test:inference": "node scripts/inference.mjs test",
+    "lint": "eslint src shared server --max-warnings=0",
+    "preview": "vite preview",
+    "check": "npm run lint && npm run typecheck:server && npm test && npm run build",
+    "start": "tsx server/src/index.ts"
   },
   "dependencies": {
-    "@fontsource-variable/inter": "^5.3.0",
+    "@fontsource-variable/open-sans": "6.0.0",
+    "@fontsource-variable/playfair-display": "6.0.0",
     "@radix-ui/react-avatar": "^1.1.0",
     "@radix-ui/react-dialog": "^1.3.1",
     "@radix-ui/react-select": "^2.1.0",
@@ -35,12 +38,13 @@
     "multer": "^2.5.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "react-router-dom": "^6.26.0",
+    "react-router-dom": "7.18.7",
     "recharts": "^2.12.7",
     "tailwind-merge": "^2.5.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@eslint/js": "10.0.1",
     "@types/better-sqlite3": "^7.6.13",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
@@ -52,12 +56,18 @@
     "@vitejs/plugin-react": "^4.3.1",
     "autoprefixer": "^10.4.20",
     "concurrently": "^10.0.6",
+    "eslint": "10.17.0",
     "postcss": "^8.4.41",
+    "prettier": "3.10.3",
     "supertest": "^7.3.1",
     "tailwindcss": "^3.4.10",
     "tsx": "^4.23.15",
     "typescript": "~5.5.4",
+    "typescript-eslint": "8.77.0",
     "vite": "^5.4.2",
     "vitest": "^2.1.9"
+  },
+  "engines": {
+    "node": "24.x"
   }
 }

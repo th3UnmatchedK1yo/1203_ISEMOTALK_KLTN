@@ -5,7 +5,7 @@ import type { ProbeResult } from './inference/client'
 const exec = promisify(execFile)
 /** Import of precomputed results must not send a VPS-local path to a remote inference worker.
  * Decode metadata and waveform locally, without running ASR/SER or replacing imported evidence. */
-export async function probeImportedAudio(file: string, minSec: number, maxSec: number): Promise<ProbeResult> {
+export async function probeImportedAudio(file: string, minSec: number, maxSec: number): Promise<ProbeResult & {decodedSeconds:number}> {
   const common = ['-v', 'error', '-protocol_whitelist', 'file,pipe', '-format_whitelist', 'wav,mp3,mov']
   let info: { format?: { duration?: string }; streams?: Array<{ duration?: string; channels?: number; sample_rate?: string }> }
   try {
@@ -31,5 +31,5 @@ export async function probeImportedAudio(file: string, minSec: number, maxSec: n
     for (let j = Math.floor(i * n / 400); j < Math.floor((i + 1) * n / 400); j++) peak = Math.max(peak, Math.abs(samples.readInt16LE(j * 2)))
     return peak / 32768
   })
-  return { duration, channels, sampleRate, peaks }
+  return { duration, channels, sampleRate, peaks, decodedSeconds:n/rate }
 }

@@ -1,4 +1,4 @@
-﻿import { cn } from '@/lib/utils'
+import { cn } from '@/lib/utils'
 import type { EmotionType, AgreementLevel } from '@/types'
 import { EMOTION_LABELS } from '@/types'
 import { EmotionBadge } from './EmotionBadge'
@@ -45,12 +45,12 @@ export function ModalityEvidence({
         <EmotionBadge emotion={fusedEmotion} confidence={fusedConfidence} showConfidence size="sm" />
         {hasConflict && (
           <span className="text-xs text-red-600 flex items-center gap-0.5">
-            <span>âš </span>
-            <span>Báº¥t Ä‘á»“ng</span>
+            <span>⚠</span>
+            <span>Bất đồng</span>
           </span>
         )}
-        {expanded && <span className="text-xs text-muted-foreground ml-auto">â–²</span>}
-        {!expanded && <span className="text-xs text-muted-foreground ml-auto">â–¼</span>}
+        {expanded && <span className="text-xs text-muted-foreground ml-auto">▲</span>}
+        {!expanded && <span className="text-xs text-muted-foreground ml-auto">▼</span>}
       </div>
 
       {/* Expanded view */}
@@ -61,7 +61,7 @@ export function ModalityEvidence({
             <div className="flex items-center justify-between">
               <span className="text-slate-600 flex items-center gap-1.5">
                 <span className="w-2 h-2 rounded-full bg-blue-500"></span>
-                Ã‚m thanh
+                Âm thanh
               </span>
               <div className="flex items-center gap-2">
                 <span className={cn(
@@ -75,7 +75,7 @@ export function ModalityEvidence({
             <div className="flex items-center justify-between">
               <span className="text-slate-600 flex items-center gap-1.5">
                 <span className="w-2 h-2 rounded-full bg-amber-500"></span>
-                VÄƒn báº£n
+                Văn bản
               </span>
               <div className="flex items-center gap-2">
                 <span className={cn(
@@ -93,14 +93,14 @@ export function ModalityEvidence({
 
           {/* Agreement indicator */}
           <div className="flex items-center justify-between">
-            <span className="text-slate-600">Äá»™ Ä‘á»“ng thuáº­n</span>
+            <span className="text-slate-600">Độ đồng thuận</span>
             <ReliabilityBadge agreement={agreement} size="sm" />
           </div>
 
           {/* Additional info */}
           {hasConflict && (
             <div className="text-xs text-slate-500 mt-2 p-2 bg-amber-50 rounded">
-              MÃ´ hÃ¬nh Ã¢m thanh vÃ  vÄƒn báº£n Ä‘Æ°a ra dá»± Ä‘oÃ¡n khÃ¡c nhau. Cáº§n ngÆ°á»i Ä‘Ã¡nh giÃ¡ xÃ¡c nháº­n.
+              Mô hình âm thanh và văn bản đưa ra dự đoán khác nhau. Cần người đánh giá xác nhận.
             </div>
           )}
         </div>

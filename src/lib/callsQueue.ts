@@ -12,7 +12,7 @@ import type {
   ReviewStatus,
 } from '@/types/api'
 
-export type QueuePresetTab = 'all' | 'attention' | 'abstain' | 'conflict' | 'unreviewed'
+export type QueuePresetTab = 'all' | 'attention' | 'labels' | 'followUp' | 'abstain' | 'conflict' | 'unreviewed'
 export type QueueSortKey = NonNullable<CallListQuery['sort']>
 
 export interface CallsQueueUiState {
@@ -68,6 +68,8 @@ export function buildCallsListQuery(state: CallsQueueUiState): CallListQuery {
   }
 
   if (state.tab === 'attention') query.attention = true
+  else if (state.tab === 'labels') query.labels = true
+  else if (state.tab === 'followUp') query.followUp = true
   else if (state.tab === 'abstain') query.abstain = true
   else if (state.tab === 'conflict') query.conflict = true
   else if (state.tab === 'unreviewed') query.review = 'unreviewed'

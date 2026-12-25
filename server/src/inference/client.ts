@@ -86,6 +86,7 @@ export interface AnalyzeRequest {
 }
 
 export interface AnalyzeResult {
+  stageDurationsMs?: Partial<Record<'validate' | 'transcribe' | 'diarize' | 'emotion', number>>
   contractVersion?: string
   asrProvenance?: string
   serProvenance?: string
@@ -301,6 +302,10 @@ export function validatePredictions(predictions: EmotionPredictionItem[], expect
 export function validateAnalyzeResult(result: AnalyzeResult, expectedIds?: string[]): Map<string, EmotionPredictionItem> {
   if (!result || result.contractVersion !== 'ra_alser_v2' || !['real', 'mock'].includes(result.provenance) ||
       !['channel', 'model', 'provided', 'mock', 'none', 'unassigned'].includes(result.speakerSource)) invalid('analyze contract/version/provenance')
+  const timings = result.stageDurationsMs
+  if (timings !== undefined && (!timings || typeof timings !== 'object' || Array.isArray(timings) ||
+      Object.entries(timings).some(([k,v]) => !['validate','transcribe','diarize','emotion'].includes(k) ||
+        !Number.isFinite(v) || v < 0))) invalid('inference stage duration')
   const p = result.probe
   if (!p || !Number.isFinite(p.duration) || p.duration <= 0 || !Number.isInteger(p.channels) || p.channels < 1 ||
       !Number.isInteger(p.sampleRate) || p.sampleRate < 1 || !Array.isArray(p.peaks) || p.peaks.some((v) => !isUnit(v))) invalid('audio probe')

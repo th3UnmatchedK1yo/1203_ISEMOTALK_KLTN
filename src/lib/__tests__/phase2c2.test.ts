@@ -129,11 +129,11 @@ describe('Package 2C-2 Part 2 — Moments, QA Verdict & Audit Log helpers', () =
     assert.equal(view.isDirty, true)
   })
 
-  it('blocks QA review completion when call is not ready, inline editor is open, saving, or pending utterances remain', () => {
+  it('blocks QA review completion when call is not ready, inline editor is open, saving, or the OP/EMO assessment is incomplete', () => {
     assert.ok(
       getQaCompletionBlockReason({
         callStatus: 'processing',
-        pendingResolutionIds: [],
+        opStatus:'compliant', emoStatus:'confirmed_calm', hasFlaggedEvidence:false,
         hasOpenInlineEdit: false,
         isSaving: false,
       })?.includes('Sẵn sàng'),
@@ -142,7 +142,7 @@ describe('Package 2C-2 Part 2 — Moments, QA Verdict & Audit Log helpers', () =
     assert.ok(
       getQaCompletionBlockReason({
         callStatus: 'ready',
-        pendingResolutionIds: [],
+        opStatus:'compliant', emoStatus:'confirmed_calm', hasFlaggedEvidence:false,
         hasOpenInlineEdit: true,
         isSaving: false,
       })?.includes('inline'),
@@ -151,16 +151,16 @@ describe('Package 2C-2 Part 2 — Moments, QA Verdict & Audit Log helpers', () =
     assert.ok(
       getQaCompletionBlockReason({
         callStatus: 'ready',
-        pendingResolutionIds: ['u0002', 'u0004'],
+        opStatus:'unassessed', emoStatus:'unassessed', hasFlaggedEvidence:false,
         hasOpenInlineEdit: false,
         isSaving: false,
-      })?.includes('2 lượt'),
+      })?.includes('OP và EMO'),
     )
 
     assert.ok(
       getQaCompletionBlockReason({
         callStatus: 'ready',
-        pendingResolutionIds: [],
+        opStatus:'compliant', emoStatus:'confirmed_calm', hasFlaggedEvidence:false,
         hasOpenInlineEdit: false,
         isSaving: true,
       })?.includes('Đang lưu'),
@@ -169,7 +169,7 @@ describe('Package 2C-2 Part 2 — Moments, QA Verdict & Audit Log helpers', () =
     assert.equal(
       getQaCompletionBlockReason({
         callStatus: 'ready',
-        pendingResolutionIds: [],
+        opStatus:'compliant', emoStatus:'confirmed_calm', hasFlaggedEvidence:false,
         hasOpenInlineEdit: false,
         isSaving: false,
       }),
@@ -208,7 +208,7 @@ describe('Package 2C-2 Part 2 — Moments, QA Verdict & Audit Log helpers', () =
     assert.deepEqual(empty.pageItems, [])
   })
 })
-const readyGuard = { callStatus: 'ready' as const, pendingResolutionIds: [], hasOpenInlineEdit: false, isSaving: false, isDirty: true }
+const readyGuard = { callStatus: 'ready' as const, opStatus:'compliant' as const, emoStatus:'confirmed_calm' as const, hasFlaggedEvidence:false, hasOpenInlineEdit: false, isSaving: false, isDirty: true }
 function callFixture() {
   const call = makeCallDetail([makeUtterance({id:'u0001'})])
   return { ...call, moments: [makeMoment({id:'m1'})] }
@@ -264,9 +264,9 @@ describe('2C-2 Part 2 — hardened review and bounded audit', () => {
     const c=callFixture(), d=createInitialReviewDraft(c)
     assert.throws(()=>getMomentDraftSafety({...c,version:c.version+1},d),/snapshot/)
   })
-  it('allows saving in-progress with unresolved labels but not completing; no new data cannot save', () => {
-    assert.equal(getQaSaveBlockReason({...readyGuard,pendingResolutionIds:['u1']}),null)
-    assert.ok(getQaCompletionBlockReason({...readyGuard,pendingResolutionIds:['u1']}))
+  it('allows saving in-progress with missing assessments but not completing; no new data cannot save', () => {
+    assert.equal(getQaSaveBlockReason({...readyGuard,emoStatus:'unassessed'}),null)
+    assert.ok(getQaCompletionBlockReason({...readyGuard,emoStatus:'unassessed'}))
     assert.ok(getQaSaveBlockReason({...readyGuard,isDirty:false}))
     assert.equal(getQaCompletionBlockReason({...readyGuard,isDirty:false}),null)
     assert.ok(getQaCompletionBlockReason({...readyGuard,isDirty:false,alreadyReviewed:true}))

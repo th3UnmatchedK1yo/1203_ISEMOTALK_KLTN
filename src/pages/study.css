@@ -1,0 +1,115 @@
+.is-study {
+  max-width: 1120px;
+  margin: auto;
+  line-height: 1.6;
+  color: #e8f3ff;
+}
+.is-study form,
+.is-study section,
+.is-study header {
+  padding: clamp(16px, 3vw, 30px);
+  border: 1px solid #293b58;
+  border-radius: 16px;
+  background: #0e1a31;
+  margin-bottom: 18px;
+}
+.is-study header {
+  background: radial-gradient(ellipse at 0 0, #1b4251, #0c1936);
+}
+.is-study header span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #96e7da;
+}
+.is-study h1 {
+  font: 600 32px/1.4 var(--font-display);
+  margin: 10px 0;
+}
+.is-study h2 {
+  font-weight: 600;
+  font-size: 17px;
+  margin-bottom: 12px;
+}
+.is-study p {
+  color: #aabfd9;
+  margin: 0 0 12px;
+}
+.is-study p.text-amber-200 {
+  color: #fde68a;
+}
+.is-study label {
+  display: block;
+  margin-top: 14px;
+  font-size: 13px;
+}
+.is-study :is(select, input) {
+  display: block;
+  border-radius: 8px;
+  background: #071227;
+  border: 1px solid #304462;
+  padding: 10px;
+  margin: 5px 0;
+  width: 100%;
+  max-width: 520px;
+}
+.is-study button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #1d3351;
+  color: #bad4f3;
+  font-size: 13px;
+  font-weight: 550;
+  padding: 10px 14px;
+  border-radius: 9px;
+  margin: 8px 8px 8px 0;
+}
+.is-study .study-action {
+  background: #a7f3df;
+  color: #093330;
+}
+.is-study button:disabled {
+  opacity: 0.45;
+}
+.is-study button:enabled:hover {
+  filter: brightness(1.18);
+}
+.is-study audio {
+  width: 100%;
+  margin: 12px 0;
+}
+.study-grid {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.is-study .study-turn {
+  display: block;
+  text-align: left;
+  width: 100%;
+  font-weight: 400;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  color: #ecf4ff;
+}
+.study-turn span {
+  display: block;
+  font-size: 12px;
+  margin-bottom: 6px;
+  color: #a2bde0;
+}
+.study-turn b {
+  color: #9ae7d9;
+  margin-left: 8px;
+  font-weight: 500;
+}
+.study-grid > section:first-child {
+  max-height: 75vh;
+  overflow: auto;
+}
+@media (max-width: 850px) {
+  .study-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -32,7 +32,7 @@ const DialogContent = React.forwardRef<
     <DialogPrimitive.Content
       ref={ref}
       className={cn(
-        'fixed left-1/2 top-1/2 z-50 grid w-[calc(100%-2rem)] max-w-lg max-h-[calc(100vh-2rem)] overflow-y-auto overscroll-contain -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl border border-slate-200 bg-white p-6 text-slate-900 shadow-xl focus:outline-none',
+        'fixed left-1/2 top-1/2 z-50 grid w-[calc(100%-2rem)] max-w-lg max-h-[calc(100vh-2rem)] overflow-y-auto overscroll-contain -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl border border-slate-700/80 bg-card p-6 text-slate-100 shadow-xl focus:outline-none',
         className,
       )}
       {...props}
@@ -41,7 +41,7 @@ const DialogContent = React.forwardRef<
       <DialogPrimitive.Close
         type="button"
         aria-label="Đóng hộp thoại"
-        className="absolute right-4 top-4 rounded-md p-1 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 focus:outline-none focus:ring-2 focus:ring-slate-400"
+        className="absolute right-4 top-4 rounded-md p-1 text-slate-400 transition-colors hover:bg-slate-800/60 hover:text-slate-200 focus:outline-none focus:ring-2 focus:ring-slate-400"
       >
         <X className="h-4 w-4" />
       </DialogPrimitive.Close>
@@ -66,7 +66,7 @@ const DialogTitle = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <DialogPrimitive.Title
     ref={ref}
-    className={cn('text-base font-semibold leading-none tracking-tight text-slate-900', className)}
+    className={cn('text-base font-semibold leading-none tracking-tight text-slate-100', className)}
     {...props}
   />
 ))
@@ -76,7 +76,7 @@ const DialogDescription = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Description>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Description>
 >(({ className, ...props }, ref) => (
-  <DialogPrimitive.Description ref={ref} className={cn('text-sm text-slate-500', className)} {...props} />
+  <DialogPrimitive.Description ref={ref} className={cn('text-sm text-slate-400', className)} {...props} />
 ))
 DialogDescription.displayName = DialogPrimitive.Description.displayName
 

@@ -1,6 +1,7 @@
 import { AuthProvider, useAuth } from './components/auth/AuthProvider'
 import { LoginPage } from './pages/LoginPage'
-import { Component, Suspense, lazy, type ErrorInfo, type ReactNode } from 'react'
+import { LandingPage } from './pages/LandingPage'
+import { Component, Suspense, lazy, useEffect, type ErrorInfo, type ReactNode } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { AlertTriangle } from 'lucide-react'
 import { AppShell } from './components/layout/AppShell'
@@ -8,11 +9,12 @@ import { UploadModalProvider } from './components/calls/UploadModalContext'
 
 const CallsPage = lazy(() => import('./pages/CallsPage').then((m) => ({ default: m.CallsPage })))
 const CallReviewPage = lazy(() => import('./pages/CallReviewPage').then((m) => ({ default: m.CallReviewPage })))
+const StudyPage = lazy(() => import('./pages/StudyPage'))
 const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage').then((m) => ({ default: m.AnalyticsPage })))
 
 function PageFallback() {
   return (
-    <div role="status" aria-live="polite" className="flex min-h-[260px] items-center justify-center rounded-xl border border-slate-200 bg-white text-sm text-slate-500">
+    <div role="status" aria-live="polite" className="flex min-h-[260px] items-center justify-center rounded-xl border border-slate-700/80 bg-card text-sm text-slate-400">
       Đang tải màn hình...
     </div>
   )
@@ -36,10 +38,10 @@ class RouteErrorBoundary extends Component<{ children: ReactNode }, RouteErrorBo
   render() {
     if (this.state.hasError) {
       return (
-        <div role="alert" className="flex min-h-[260px] flex-col items-center justify-center gap-3 rounded-xl border border-rose-200 bg-rose-50/70 p-6 text-center">
-          <AlertTriangle className="h-8 w-8 text-rose-600" />
-          <div className="text-sm font-semibold text-rose-900">Đã xảy ra lỗi khi tải trang</div>
-          <p className="max-w-md text-xs text-rose-700">Màn hình không thể hiển thị. Hãy thử tải lại trang.</p>
+        <div role="alert" className="flex min-h-[260px] flex-col items-center justify-center gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-6 text-center">
+          <AlertTriangle className="h-8 w-8 text-rose-300" />
+          <div className="text-sm font-semibold text-rose-300">Đã xảy ra lỗi khi tải trang</div>
+          <p className="max-w-md text-xs text-rose-300">Màn hình không thể hiển thị. Hãy thử tải lại trang.</p>
           <button
             type="button"
             onClick={() => window.location.reload()}
@@ -57,9 +59,10 @@ class RouteErrorBoundary extends Component<{ children: ReactNode }, RouteErrorBo
 function ProtectedApp() {
   const location = useLocation()
   const auth = useAuth()
+  if (location.pathname === "/" && !auth.user) return <LandingPage />
   if (auth.loading) return <PageFallback />
   if (!auth.user) return location.pathname === '/login' ? <LoginPage /> : <Navigate to="/login" replace />
-  if (location.pathname === '/login') return <Navigate to="/calls" replace />
+  if (location.pathname === '/login' || location.pathname === '/') return <Navigate to="/calls" replace />
 
   return (
     <UploadModalProvider>
@@ -77,6 +80,7 @@ function ProtectedApp() {
                 path="/analytics"
                 element={<AnalyticsPage />}
               />
+              <Route path="/study" element={<StudyPage/>} />
               <Route path="*" element={<Navigate to="/calls" replace />} />
             </Routes>
           </Suspense>
@@ -86,5 +90,10 @@ function ProtectedApp() {
   )
 }
 
-function App() { return <AuthProvider><ProtectedApp /></AuthProvider> }
+function App() {
+ useEffect(()=>{
+   document.documentElement.lang='vi'
+   document.title='ISEmoTalk · Thẩm định cuộc gọi'
+ },[])
+ return <AuthProvider><ProtectedApp /></AuthProvider> }
 export default App

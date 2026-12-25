@@ -57,21 +57,21 @@ export interface StudioTranscriptListProps {
 const EMOTION_DOT: Record<Emotion, string> = {
   neutral: 'bg-slate-400',
   happy: 'bg-emerald-500',
-  sad: 'bg-blue-500',
+  sad: 'bg-indigo-500',
   angry: 'bg-red-500',
 }
 
 const EMOTION_BADGE: Record<Emotion, string> = {
-  neutral: 'border-slate-200 bg-slate-100 text-slate-700',
-  happy: 'border-emerald-200 bg-emerald-50 text-emerald-700',
-  sad: 'border-blue-200 bg-blue-50 text-blue-700',
-  angry: 'border-red-200 bg-red-50 text-red-700',
+  neutral: 'border-slate-700/80 bg-slate-800/60 text-slate-200',
+  happy: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300',
+  sad: 'border-indigo-500/30 bg-indigo-500/10 text-indigo-300',
+  angry: 'border-red-500/30 bg-red-500/10 text-red-300',
 }
 
 const SPEAKER_BADGE: Record<Speaker, string> = {
-  customer: 'bg-emerald-50 text-emerald-800 border-emerald-200',
-  agent: 'bg-slate-100 text-slate-700 border-slate-200',
-  unknown: 'bg-amber-50 text-amber-800 border-amber-200',
+  customer: 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30',
+  agent: 'bg-slate-800/60 text-slate-200 border-slate-700/80',
+  unknown: 'bg-amber-500/10 text-amber-300 border-amber-500/30',
 }
 
 const FILTER_OPTIONS: Array<{ key: TranscriptFilterKey; label: string }> = [
@@ -172,19 +172,19 @@ export function StudioTranscriptList({
   return (
     <section
       aria-label="Bản ghi hội thoại tương tác"
-      className="flex h-full min-h-[420px] flex-col rounded-xl border border-slate-200/90 bg-white"
+      className="flex h-full min-h-[420px] flex-col rounded-xl border border-slate-700/80 bg-card"
     >
       {/* Header & Filter Chips */}
-      <div className="space-y-2.5 border-b border-slate-100 px-4 py-3">
+      <div className="space-y-2.5 border-b border-slate-700/80 px-4 py-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <h2 className="text-sm font-semibold text-slate-900">Bản ghi hội thoại</h2>
-            <span className="studio-num rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+            <h2 className="text-sm font-semibold text-slate-100">Bản ghi hội thoại</h2>
+            <span className="studio-num rounded-full bg-slate-800/60 px-2 py-0.5 text-xs font-medium text-slate-300">
               {filtered.length}/{utterances.length} lượt
             </span>
           </div>
           {countsByFilter.pending > 0 && (
-            <span className="studio-num badge-abstain rounded-full px-2.5 py-0.5 text-[11px] font-medium">
+            <span className="studio-num badge-abstain rounded-full px-2.5 py-0.5 text-xs font-medium">
               {countsByFilter.pending} lượt chờ QA xử lý
             </span>
           )}
@@ -204,11 +204,11 @@ export function StudioTranscriptList({
                   setPage(0)
                 }}
                 className={`studio-num inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
-                  active ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70'
+                  active ? 'bg-blue-600 text-white' : 'bg-slate-800/60 text-slate-300 hover:bg-slate-700/80'
                 }`}
               >
                 <span>{opt.label}</span>
-                <span className={`text-[10px] ${active ? 'text-slate-300' : 'text-slate-400'}`}>({count})</span>
+                <span className={`text-xs ${active ? 'text-slate-300' : 'text-slate-400'}`}>({count})</span>
               </button>
             )
           })}
@@ -216,17 +216,17 @@ export function StudioTranscriptList({
       </div>
 
       {selectedHidden && (
-        <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-4 py-2 text-xs text-slate-600">
+        <div className="flex flex-wrap items-center gap-2 border-b border-slate-700/80 px-4 py-2 text-xs text-slate-300">
           Lượt đang chọn nằm ngoài bộ lọc hiện tại.
-          <button type="button" className="font-medium text-blue-700 underline" onClick={() => onFilterChange('all')}>Hiện lượt đang chọn</button>
+          <button type="button" className="font-medium text-blue-300 underline" onClick={() => onFilterChange('all')}>Hiện lượt đang chọn</button>
         </div>
       )}
-      {transcriptWindow.pinnedEdit && <p className="border-b border-blue-100 bg-blue-50 px-4 py-2 text-xs text-blue-800">Lượt đang sửa được ghim để không mất nội dung khi đổi bộ lọc hoặc trang.</p>}
-      {inlineEdit && <p role="status" className="border-b border-amber-100 bg-amber-50 px-4 py-2 text-xs text-amber-900">Đang sửa một lượt. Áp dụng vào nháp hoặc hủy trước khi lưu, hoàn tất hoặc đổi cuộc gọi.</p>}
+      {transcriptWindow.pinnedEdit && <p className="border-b border-blue-500/30 bg-blue-500/10 px-4 py-2 text-xs text-blue-300">Lượt đang sửa được ghim để không mất nội dung khi đổi bộ lọc hoặc trang.</p>}
+      {inlineEdit && <p role="status" className="border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-300">Đang sửa một lượt. Áp dụng vào nháp hoặc hủy trước khi lưu, hoàn tất hoặc đổi cuộc gọi.</p>}
       {orphanedEditor && inlineEdit && (
-        <div role="alert" className="space-y-2 border-b border-rose-200 bg-rose-50 p-3 text-xs text-rose-900">
+        <div role="alert" className="space-y-2 border-b border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-300">
           <p>Lượt đang sửa không còn trong snapshot. Nội dung vẫn được giữ để sao chép; chưa thể áp dụng.</p>
-          <textarea aria-label="Nội dung chỉnh sửa được giữ lại" readOnly rows={3} value={inlineEdit.text} className="w-full rounded border border-rose-200 bg-white p-2" />
+          <textarea aria-label="Nội dung chỉnh sửa được giữ lại" readOnly rows={3} value={inlineEdit.text} className="w-full rounded border border-rose-500/30 bg-card p-2" />
           <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={cancelEditing}>Hủy chỉnh sửa này</Button>
         </div>
       )}
@@ -234,7 +234,7 @@ export function StudioTranscriptList({
       <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto p-3.5 custom-scrollbar">
         {visibleItems.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-12 text-center">
-            <p className="text-sm font-medium text-slate-600">Không có lượt thoại nào khớp bộ lọc</p>
+            <p className="text-sm font-medium text-slate-300">Không có lượt thoại nào khớp bộ lọc</p>
             {filter !== 'all' && (
               <Button variant="outline" size="sm" onClick={() => onFilterChange('all')} className="mt-2.5 text-xs">
                 Hiển thị tất cả lượt
@@ -264,12 +264,12 @@ export function StudioTranscriptList({
                 origSnap!.review.note !== u.review.note)
 
             const cardBorder = isSelected
-              ? 'border-blue-500 bg-blue-50/40 ring-1 ring-blue-500/30'
+              ? 'border-blue-500 bg-blue-500/10 ring-1 ring-blue-500/30'
               : isHighlightedUnresolved || verdict.pending
-                ? 'border-amber-300 bg-amber-50/40 hover:border-amber-400'
+                ? 'border-amber-500/30 bg-amber-500/10 hover:border-amber-400'
                 : isPlayingActive
-                  ? 'border-sky-300 bg-sky-50/40'
-                  : 'border-slate-200 bg-white hover:border-slate-300'
+                  ? 'border-sky-500/30 bg-sky-500/10'
+                  : 'border-slate-700/80 bg-card hover:border-slate-700/80'
 
             return (
               <article
@@ -288,30 +288,30 @@ export function StudioTranscriptList({
                         e.stopPropagation()
                         onSeekUtterance(u)
                       }}
-                      title={`${hasAudio ? 'Tua audio tới' : 'Tới mốc'} ${formatSecondsClock(u.start)}`}
+                      title={`${hasAudio ? 'Nghe riêng lượt từ' : 'Tới mốc'} ${formatSecondsClock(u.start)}`}
                       aria-label={`${hasAudio ? 'Phát lượt' : 'Tới mốc lượt'} ${u.id} từ ${formatSecondsClock(u.start)}`}
-                      className={`studio-num inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-[11px] transition-colors ${
+                      className={`studio-num inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-xs transition-colors ${
                         isPlayingActive
                           ? 'border-blue-400 bg-blue-600 text-white'
-                          : 'border-slate-200 bg-slate-100 text-slate-700 hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700'
+                          : 'border-slate-700/80 bg-slate-800/60 text-slate-200 hover:border-blue-500/30 hover:bg-blue-500/10 hover:text-blue-300'
                       }`}
                     >
                       {hasAudio && <Play className="h-2.5 w-2.5 fill-current" />}
                       {formatSecondsClock(u.start)}–{formatSecondsClock(u.end)}
                     </button>
 
-                    <span className={`rounded border px-1.5 py-0.5 text-[11px] font-medium ${SPEAKER_BADGE[u.speaker]}`}>
+                    <span className={`rounded border px-1.5 py-0.5 text-xs font-medium ${SPEAKER_BADGE[u.speaker]}`}>
                       {SPEAKER_LABEL_VI[u.speaker]}
                     </span>
 
                     {u.decision === 'ABSTAIN' && (
-                      <span className="badge-abstain rounded px-1.5 py-0.5 text-[11px] font-medium">
+                      <span className="badge-abstain rounded px-1.5 py-0.5 text-xs font-medium">
                         ABSTAIN · {verdict.pending ? 'Chờ QA' : 'Đã có verdict QA'} · {formatConformalSetVi(u.conformalSet)}
                       </span>
                     )}
 
                     {conflictKind && (
-                      <span className="badge-conflict rounded px-1.5 py-0.5 text-[11px] font-medium">
+                      <span className="badge-conflict rounded px-1.5 py-0.5 text-xs font-medium">
                         {conflictKind === 'jsd'
                           ? `${u.conflictAlert === true ? 'Cờ bất đồng · JSD' : 'Bất đồng JSD'} ${formatDecimal(unitMetric(u.jsdCrossModal), 2)}`
                           : conflictKind === 'legacy'
@@ -322,7 +322,7 @@ export function StudioTranscriptList({
 
                     {isLowAsrHeuristic(unitMetric(u.asrConf)) && (
                       <span
-                        className="rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[11px] text-amber-800"
+                        className="rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-xs text-amber-300"
                         title={`Ngưỡng heuristic UI ${formatPercent01(UI_LOW_ASR_HEURISTIC_THRESHOLD, 0)}, không phải ngưỡng nghiên cứu đã hiệu chuẩn`}
                       >
                         ASR thấp ({formatPercent01(u.asrConf, 0)})
@@ -330,15 +330,15 @@ export function StudioTranscriptList({
                     )}
 
                     {metaKind !== 'complete' && (
-                      <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-500">
+                      <span className="rounded bg-slate-800/60 px-1.5 py-0.5 text-xs text-slate-400">
                         {metaKind === 'mock' ? 'Metadata mô phỏng' : metaKind === 'legacy' ? 'Legacy' : metaKind === 'incomplete' ? 'Metadata chưa đủ' : 'Không có metadata'}
                       </span>
                     )}
 
-                    {isPlayingActive && <span className="rounded bg-blue-100 px-1.5 py-0.5 text-[10px] text-blue-800">Đang phát / tại playhead</span>}
-                    {isHighlightedUnresolved && <span className="rounded border border-amber-300 bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-900">Cần xử lý</span>}
+                    {isPlayingActive && <span className="rounded bg-blue-500/10 px-1.5 py-0.5 text-xs text-blue-300">Đang phát / tại playhead</span>}
+                    {isHighlightedUnresolved && <span className="rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-xs text-amber-300">Cần xử lý</span>}
                     {draftModified && (
-                      <span className="rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-medium text-blue-700">
+                      <span className="rounded bg-blue-500/10 px-1.5 py-0.5 text-xs font-medium text-blue-300">
                         Nháp chưa lưu
                       </span>
                     )}
@@ -346,7 +346,7 @@ export function StudioTranscriptList({
 
                   {/* Quick controls (stopPropagation to avoid unintended select/seek) */}
                   <div className="flex flex-wrap items-center gap-1" onClick={(e) => e.stopPropagation()}>
-                    <button type="button" aria-pressed={isSelected} onClick={() => onSelectUtterance(u.id)} className="rounded px-1.5 py-1 text-[11px] font-medium text-blue-700 hover:bg-blue-50 focus-visible:outline focus-visible:outline-blue-500">
+                    <button type="button" aria-pressed={isSelected} onClick={() => onSelectUtterance(u.id)} className="rounded px-1.5 py-1 text-xs font-medium text-blue-300 hover:bg-blue-500/10 focus-visible:outline focus-visible:outline-blue-500">
                       {isSelected ? 'Đang xem' : 'Xem bằng chứng'}
                     </button>
                     <button
@@ -357,7 +357,7 @@ export function StudioTranscriptList({
                       aria-label={u.flagged ? 'Bỏ gắn cờ' : 'Gắn cờ'}
                       aria-pressed={u.flagged}
                       className={`rounded p-1 transition-colors disabled:opacity-40 ${
-                        u.flagged ? 'bg-amber-100 text-amber-700' : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'
+                        u.flagged ? 'bg-amber-500/10 text-amber-300' : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-200'
                       }`}
                     >
                       <Flag className="h-3.5 w-3.5" />
@@ -370,7 +370,7 @@ export function StudioTranscriptList({
                         onClick={() => startEditing(u)}
                         title="Sửa transcript hoặc đổi vai lượt này"
                         aria-label={`Sửa lượt ${u.id}`}
-                        className="rounded p-1 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 disabled:opacity-40"
+                        className="rounded p-1 text-slate-400 transition-colors hover:bg-slate-800/60 hover:text-slate-200 disabled:opacity-40"
                       >
                         <Edit3 className="h-3.5 w-3.5" />
                       </button>
@@ -380,9 +380,9 @@ export function StudioTranscriptList({
 
                 {/* Row 2: Transcript Content or Inline Editor */}
                 {edit ? (
-                  <div className="mt-2.5 space-y-2 rounded-lg border border-blue-200 bg-white p-2.5" onClick={(e) => e.stopPropagation()}>
+                  <div className="mt-2.5 space-y-2 rounded-lg border border-blue-500/30 bg-card p-2.5" onClick={(e) => e.stopPropagation()}>
                     <div className="flex flex-wrap items-center gap-2 text-xs">
-                      <label htmlFor={`spk-${u.id}`} className="font-medium text-slate-600">
+                      <label htmlFor={`spk-${u.id}`} className="font-medium text-slate-300">
                         Vai người nói:
                       </label>
                       <select
@@ -390,13 +390,13 @@ export function StudioTranscriptList({
                         value={edit.speaker}
                         disabled={disabled}
                         onChange={(e) => { onInlineEditChange({ ...edit, speaker: e.target.value as Speaker }); setEditError(null) }}
-                        className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-800 focus:border-blue-500 focus:outline-none"
+                        className="rounded-md border border-slate-700/80 bg-card px-2 py-1 text-xs text-slate-200 focus:border-blue-500 focus:outline-none"
                       >
                         <option value="customer">Khách hàng</option>
                         <option value="agent">Nhân viên</option>
                         <option value="unknown">Chưa gán vai</option>
                       </select>
-                      <span className="text-[11px] text-amber-700">
+                      <span className="text-xs text-amber-300">
                         Đổi nội dung sẽ bỏ verdict cũ và giữ bằng chứng mô hình gốc. Nếu có dự đoán hợp nhất, cần QA chốt lại.
                       </span>
                     </div>
@@ -413,10 +413,10 @@ export function StudioTranscriptList({
                         setEditError(null)
                       }}
                       placeholder={hasAudio ? 'Nhập nội dung lời thoại (có thể để trống với lượt chỉ có âm thanh)...' : 'Nhập nội dung lời thoại...'}
-                      className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                      className="w-full rounded-md border border-slate-700/80 px-2.5 py-1.5 text-sm text-slate-100 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                     />
 
-                    {editError && <p role="alert" className="text-xs text-rose-600">{editError}</p>}
+                    {editError && <p role="alert" className="text-xs text-rose-300">{editError}</p>}
 
                     <div className="flex items-center justify-end gap-1.5">
                       <Button type="button" size="sm" variant="ghost" disabled={disabled} onClick={cancelEditing} className="h-7 gap-1 px-2 text-xs">
@@ -429,11 +429,11 @@ export function StudioTranscriptList({
                   </div>
                 ) : (
                   <div className="mt-2">
-                    <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-800">
+                    <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-200">
                       {u.text.trim() ? (
                         u.text
                       ) : (
-                        <span className="inline-flex items-center gap-1.5 italic text-slate-500">
+                        <span className="inline-flex items-center gap-1.5 italic text-slate-400">
                           <Volume2 className="h-3.5 w-3.5" />
                           [Không có transcript]
                         </span>
@@ -441,8 +441,8 @@ export function StudioTranscriptList({
                     </p>
 
                     {(u.textEdited || textChangedInDraft) && (
-                      <div className="mt-1.5 flex items-start gap-1.5 rounded-md border border-amber-200/80 bg-amber-50/70 px-2.5 py-1.5 text-[11px] text-amber-900">
-                        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
+                      <div className="mt-1.5 flex items-start gap-1.5 rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-300">
+                        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300" />
                         <div className="space-y-0.5">
                           <div>
                             <span className="font-medium">Văn bản gốc (đầu vào mô hình):</span>{' '}
@@ -450,7 +450,7 @@ export function StudioTranscriptList({
                               {u.originalText == null ? 'Không có dữ liệu gốc' : u.originalText === '' ? '[Trống]' : u.originalText}
                             </span>
                           </div>
-                          <div className="text-amber-800">
+                          <div className="text-amber-300">
                             Mô hình chưa chạy lại trên văn bản đã sửa — xác suất hiển thị là từ đầu vào gốc.
                           </div>
                         </div>
@@ -458,7 +458,7 @@ export function StudioTranscriptList({
                     )}
 
                     {(u.speakerEdited || speakerChangedInDraft) && (
-                      <div className="mt-1 text-[11px] text-slate-500">
+                      <div className="mt-1 text-xs text-slate-400">
                         Vai gốc: <span className="font-medium">{u.originalSpeaker ? SPEAKER_LABEL_VI[u.originalSpeaker] : 'N/A'}</span>
                       </div>
                     )}
@@ -466,14 +466,14 @@ export function StudioTranscriptList({
                 )}
 
                 {/* Row 3: Separate Raw Model Evidence vs Human Verdict Footer */}
-                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2 text-[11px]">
-                  <div className="studio-num flex flex-wrap items-center gap-2 text-slate-600">
+                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-700/80 pt-2 text-xs">
+                  <div className="studio-num flex flex-wrap items-center gap-2 text-slate-300">
                     {u.fused ? (
                       <span className="inline-flex items-center gap-1.5">
                         <span className={`h-2 w-2 rounded-full ${EMOTION_DOT[u.fused.emotion]}`} />
                         <span>
                           Top-1 mô hình:{' '}
-                          <strong className="font-medium text-slate-800">{EMOTION_LABEL_VI[u.fused.emotion]}</strong> (
+                          <strong className="font-medium text-slate-200">{EMOTION_LABEL_VI[u.fused.emotion]}</strong> (
                           {formatPercent01(u.fused.confidence, 1)})
                         </span>
                       </span>
@@ -486,7 +486,7 @@ export function StudioTranscriptList({
                     {u.review.decision ? (
                       <span
                         className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-medium ${
-                          verdict.humanEmotion ? EMOTION_BADGE[verdict.humanEmotion] : 'border-slate-200 bg-slate-100 text-slate-700'
+                          verdict.humanEmotion ? EMOTION_BADGE[verdict.humanEmotion] : 'border-slate-700/80 bg-slate-800/60 text-slate-200'
                         }`}
                       >
                         <Check className="h-3 w-3" />
@@ -494,7 +494,7 @@ export function StudioTranscriptList({
                         {verdict.humanEmotion ? EMOTION_LABEL_VI[verdict.humanEmotion] : 'N/A'}
                       </span>
                     ) : verdict.pending ? (
-                      <span className="inline-flex items-center gap-1 rounded border border-amber-300 bg-amber-100/80 px-1.5 py-0.5 font-medium text-amber-900">
+                      <span className="inline-flex items-center gap-1 rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 font-medium text-amber-300">
                         Cần QA quyết định
                       </span>
                     ) : (
@@ -510,7 +510,7 @@ export function StudioTranscriptList({
                           onResetUtteranceDraft(u.id)
                         }}
                         title="Hoàn tác chỉnh sửa nháp của lượt này về snapshot gốc"
-                        className="inline-flex items-center gap-0.5 rounded px-1 py-0.5 text-[10px] text-slate-500 hover:bg-slate-100 hover:text-slate-800 disabled:opacity-40"
+                        className="inline-flex items-center gap-0.5 rounded px-1 py-0.5 text-xs text-slate-400 hover:bg-slate-800/60 hover:text-slate-200 disabled:opacity-40"
                       >
                         <RotateCcw className="h-2.5 w-2.5" /> Hoàn tác
                       </button>
@@ -523,7 +523,7 @@ export function StudioTranscriptList({
         )}
 
         {transcriptWindow.pageCount > 1 && (
-          <nav aria-label="Phân trang lượt thoại" className="flex flex-wrap items-center justify-center gap-2 pt-1 text-xs text-slate-600">
+          <nav aria-label="Phân trang lượt thoại" className="flex flex-wrap items-center justify-center gap-2 pt-1 text-xs text-slate-300">
             <Button type="button" variant="outline" size="sm" disabled={transcriptWindow.page === 0} onClick={() => setPage(transcriptWindow.page - 1)}>Trang trước</Button>
             <span className="studio-num">{transcriptWindow.page + 1}/{transcriptWindow.pageCount} trang · {filtered.length} lượt</span>
             <Button type="button" variant="outline" size="sm" disabled={transcriptWindow.page + 1 >= transcriptWindow.pageCount} onClick={() => setPage(transcriptWindow.page + 1)}>Trang sau</Button>

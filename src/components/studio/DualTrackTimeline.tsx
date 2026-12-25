@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type MouseEvent, useMemo } from 'react'
+import { type KeyboardEvent, type MouseEvent, useMemo, memo } from 'react'
 import { EMOTION_LABEL_VI, formatSecondsClock, SPEAKER_LABEL_VI } from '@/lib/contract'
 import {
   computeTimelineDuration,
@@ -30,7 +30,7 @@ export interface DualTrackTimelineProps {
 const EMOTION_BAR: Record<Emotion, string> = {
   neutral: 'bg-slate-500/80 hover:bg-slate-400',
   happy: 'bg-emerald-500/90 hover:bg-emerald-400',
-  sad: 'bg-blue-500/90 hover:bg-blue-400',
+  sad: 'bg-indigo-500/90 hover:bg-indigo-400',
   angry: 'bg-red-500/90 hover:bg-red-400',
 }
 
@@ -58,7 +58,7 @@ function segmentClass(seg: TimelineSegment, isSelected: boolean, isActive: boole
   return `absolute rounded-[2px] transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${base} ${ring} ${seg.hasHumanVerdict ? 'border-b-2 border-white' : ''}`
 }
 
-export function DualTrackTimeline({
+function DualTrackTimelineImpl({
   duration,
   channels,
   speakerSource,
@@ -242,3 +242,5 @@ export function DualTrackTimeline({
     </div>
   )
 }
+
+export const DualTrackTimeline = memo(DualTrackTimelineImpl)

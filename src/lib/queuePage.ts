@@ -77,7 +77,7 @@ function isQueueItem(v: unknown): v is CallListItem {
     oneOf(v.status, ['queued', 'processing', 'ready', 'failed']) &&
     oneOf(v.source, ['upload', 'transcript_import', 'results_import']) &&
     (v.provenance === null || oneOf(v.provenance, ['mock', 'real', 'imported'])) &&
-    oneOf(v.priority, ['low', 'medium', 'high']) &&
+    oneOf(v.priority, ['low', 'medium', 'high', 'unscored']) &&
     oneOf(v.reviewStatus, ['unreviewed', 'in_progress', 'reviewed']) &&
     oneOf(v.opStatus, OP_STATUSES) && oneOf(v.emoStatus, EMO_STATUSES) &&
     (v.dominantEmotion === null || oneOf(v.dominantEmotion, EMOTIONS)) &&

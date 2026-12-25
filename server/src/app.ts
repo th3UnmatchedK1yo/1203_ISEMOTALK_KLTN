@@ -1,3 +1,6 @@
+import {detectMoments as studyMoments} from './domain'
+import {collectCues,decisionRecord} from '../../shared/workflow'
+import {billable, reserve, usage, checkQueue} from './admission'
 import cors from 'cors'
 import { installAuth, type AuthUser } from './auth'
 import { randomUUID } from 'node:crypto'
@@ -52,6 +55,10 @@ function parseCallDate(v: string | undefined): string {
 
 export function createApp({ db, config, client, pipeline }: AppDeps) {
   const app = express()
+  if (config.trustProxy) {
+    if (!['127.0.0.1', '::1'].includes(config.host)) throw new Error('Trusted proxy requires loopback binding')
+    app.set('trust proxy', 1)
+  }
   const tmpDir = path.join(config.uploadsDir, '.tmp')
   fs.mkdirSync(tmpDir, { recursive: true })
 
@@ -66,7 +73,15 @@ export function createApp({ db, config, client, pipeline }: AppDeps) {
   if (config.authDisabled) app.use(cors({ origin: corsOrigin }))
   app.use(express.json({ limit: '5mb' }))
   installAuth(app, db, config)
+  // Server-side authorization, not just a hidden button in the UI.
+  const requireAdmin = (_req: Request, res: Response, next: NextFunction) => {
+    if (config.authDisabled || (res.locals.authUser as AuthUser | undefined)?.role === 'admin') return next()
+    res.status(403).json({ error: 'Chỉ quản trị viên có quyền thực hiện thao tác này.', code: 'forbidden' })
+  }
 
+  const account=(res:Response)=>(res.locals.authUser as AuthUser|undefined)?.id??0
+  const capacity=(_req:Request,_res:Response,next:NextFunction)=>{checkQueue(db,config);next()}
+  app.get('/api/usage',(_req,res)=>{res.json(usage(db,config,account(res)))})
   const upload = multer({
     storage: multer.diskStorage({
       destination: tmpDir,
@@ -142,6 +157,8 @@ export function createApp({ db, config, client, pipeline }: AppDeps) {
         opStatus: str(q.opStatus),
         emoStatus: str(q.emoStatus),
         attention: q.attention === '1',
+        labels: q.labels === '1',
+        followUp: q.followUp === '1',
         abstain: q.abstain === '1',
         conflict: q.conflict === '1',
         sort: str(q.sort),
@@ -150,6 +167,22 @@ export function createApp({ db, config, client, pipeline }: AppDeps) {
         pageSize: Number(q.pageSize) || 15,
       }),
     )
+  })
+
+  // Serve only the assigned representation. Never expose the previous QA answer in a trial.
+  app.get('/api/study/:id',(req,res)=>{
+    const arm=z.enum(['A','B','C']).parse(req.query.arm)
+    const c=repo.getCallDetail(db,req.params.id)
+    if(!c)throw new HttpError(404,'Không tìm thấy cuộc gọi.')
+    if(c.status!=='ready'||!c.audioUrl||!c.duration)throw new HttpError(409,'Cần cuộc gọi sẵn sàng, có tệp ghi âm và thời lượng.')
+    const raw=c.utterances.map(u=>({...u,text:u.originalText??u.text,speaker:u.originalSpeaker??u.speaker,
+      textEdited:false,speakerEdited:false,flagged:false,review:{decision:null,emotion:null,note:''}}))
+    if(!raw.length||!raw.some(u=>u.text.trim())||c.utterances.some(u=>c.version>1&&(u.originalText==null||u.originalSpeaker==null)))
+      throw new HttpError(409,'Cần dữ liệu gốc để so sánh cùng điều kiện.')
+    const turns=arm==='A'?[]:raw.map(({id,start,end,text,speaker})=>({id,start,end,text,speaker}))
+    const cues=arm==='C'?collectCues(raw,studyMoments(raw)):[]
+    res.setHeader('Cache-Control','private, no-store')
+    res.json({arm,audio:c.audioUrl,provenance:c.provenance,duration:c.duration,turns,cues})
   })
 
   app.get('/api/calls/:id', (req, res) => {
@@ -163,12 +196,12 @@ export function createApp({ db, config, client, pipeline }: AppDeps) {
     res.json({ items: repo.listAuditLogs(db, req.params.id, Number(req.query.limit) || 50) })
   })
 
-  app.get('/api/audit-logs', (req, res) => {
+  app.get('/api/audit-logs', requireAdmin, (req, res) => {
     res.json({ items: repo.listAuditLogs(db, undefined, Number(req.query.limit) || 50) })
   })
 
   // ---- Calls: upload & import (atomic DB transaction + disk cleanup) -----
-  app.post('/api/calls/upload', uploadFields, (req, res) => {
+  app.post('/api/calls/upload', capacity, uploadFields, async (req, res) => {
     let stored: { id: string; rel: string } | null = null
     let committed = false
     try {
@@ -180,12 +213,14 @@ export function createApp({ db, config, client, pipeline }: AppDeps) {
       const transcript = f.transcript?.[0]
       const parsed = transcript ? parseUtteranceFile(readData(transcript), transcript.originalname, false) : null
 
+      const seconds=await billable(audio.path,config)
       const id = repo.nextCallId(db)
       const source = parsed ? 'transcript_import' : 'upload'
       const audioInfo = storeAudio(id, audio)
       stored = { id, rel: audioInfo.rel }
 
       db.transaction(() => {
+        reserve(db,config,account(res),seconds)
         repo.insertCall(db, {
           id,
           title: str(meta.title) ?? path.basename(audio.originalname, path.extname(audio.originalname)),
@@ -214,7 +249,7 @@ export function createApp({ db, config, client, pipeline }: AppDeps) {
             })),
           )
         }
-      })()
+      }).immediate()
 
       committed = true
       pipeline.enqueue(id)
@@ -225,7 +260,7 @@ export function createApp({ db, config, client, pipeline }: AppDeps) {
     } finally { cleanupTmp(req) }
   })
 
-  app.post('/api/calls/import', importFields, (req, res) => {
+  app.post('/api/calls/import', capacity, importFields, (req, res) => {
     let stored: { id: string; rel: string } | null = null
     let committed = false
     try {
@@ -242,6 +277,7 @@ export function createApp({ db, config, client, pipeline }: AppDeps) {
       if (audioInfo) stored = { id, rel: audioInfo.rel }
 
       db.transaction(() => {
+        reserve(db,config,account(res),null)
         // Imported copies ALWAYS receive provenance = 'imported' regardless of source metadata claims.
         repo.insertCall(db, {
           id,
@@ -260,7 +296,7 @@ export function createApp({ db, config, client, pipeline }: AppDeps) {
         })
         repo.replaceUtterances(db, id, parsed.utterances)
         repo.updateCall(db, id, { duration: parsed.utterances.reduce((m, u) => Math.max(m, u.end), 0) })
-      })()
+      }).immediate()
 
       committed = true
       pipeline.enqueue(id)
@@ -282,7 +318,11 @@ export function createApp({ db, config, client, pipeline }: AppDeps) {
   })
 
   app.put('/api/calls/:id/review', (req, res) => {
-    res.json(applyReview(db, req.params.id, ReviewBody.parse({...req.body, ...(res.locals.authUser ? {actor:(res.locals.authUser as AuthUser).username}: {})})))
+    const body=ReviewBody.parse({...req.body, ...(res.locals.authUser ? {actor:(res.locals.authUser as AuthUser).username}: {})})
+    // Interactive sessions can only finish via an evidence sheet.
+    if(res.locals.authUser && body.complete && !body.sheet && !repo.getCallRow(db,req.params.id)?.case_sheet)
+      throw new HttpError(409,'Hãy hoàn tất phiếu QA kèm dẫn chứng.',{code:'incomplete_sheet'})
+    res.json(applyReview(db, req.params.id, body))
   })
 
   app.post('/api/calls/:id/swap-speakers', (req, res) => {
@@ -290,23 +330,31 @@ export function createApp({ db, config, client, pipeline }: AppDeps) {
     res.json(swapCallSpeakers(db, req.params.id, body.baseVersion, body.actor))
   })
 
-  app.post('/api/calls/:id/retry', (req, res) => {
-    const r = repo.getCallRow(db, req.params.id)
+  app.post('/api/calls/:id/retry', capacity, async (req, res) => {
+    const r = repo.getCallRow(db, String(req.params.id))
     if (!r) throw new HttpError(404, 'Không tìm thấy cuộc gọi.')
     if (r.status !== 'failed') throw new HttpError(409, 'Chỉ có thể thử lại cuộc gọi bị lỗi.')
+    const seconds=r.source==='results_import'?null:await billable(r.audio_file?resolveStoredAudio(config.uploadsDir,r.audio_file):null,config)
+    db.transaction(()=>{
+      const current=repo.getCallRow(db,r.id)
+      if(!current||current.status!=='failed'||current.attempts!==r.attempts||current.audio_file!==r.audio_file||current.created_at!==r.created_at)throw new HttpError(409,'Cuộc gọi đã thay đổi. Hãy tải lại.')
+      reserve(db,config,account(res),seconds)
     const log = (JSON.parse(r.stage_log) as StageEntry[]).map((e) => (e.state === 'failed' ? { stage: e.stage, state: 'pending' as const } : e))
     repo.updateCall(db, r.id, { status: 'queued', error: null, stageLog: log, attempts: r.attempts + 1 })
+    }).immediate()
     pipeline.enqueue(r.id)
     res.status(202).json({ id: r.id })
   })
 
-  app.delete('/api/calls/:id', (req, res) => {
-    const row = repo.getCallRow(db, req.params.id)
+  app.delete('/api/calls/:id', requireAdmin, (req, res) => {
+    const id = req.params.id
+    if (typeof id !== 'string' || !id) throw new HttpError(400, 'Invalid call ID.')
+    const row = repo.getCallRow(db, id)
     if (!row) throw new HttpError(404, 'Không tìm thấy cuộc gọi.')
     if (row.status === 'queued' || row.status === 'processing') throw new HttpError(409, 'Không thể xóa cuộc gọi đang xử lý.')
-    const removed = repo.deleteCall(db, req.params.id)
+    const removed = repo.deleteCall(db, id)
     if (!removed) throw new HttpError(404, 'Không tìm thấy cuộc gọi.')
-    if (removed.audioFile) removeCallAudioDirectory(config.uploadsDir, req.params.id, removed.audioFile)
+    if (removed.audioFile) removeCallAudioDirectory(config.uploadsDir, id, removed.audioFile)
     res.status(204).end()
   })
 
@@ -318,7 +366,11 @@ export function createApp({ db, config, client, pipeline }: AppDeps) {
     res.send(body)
   }
 
-  app.get('/api/analytics', (req, res) => res.json(buildAnalytics(db, filterOf(req))))
+  app.get('/api/analytics', (req, res) => {
+    const result = buildAnalytics(db, filterOf(req))
+    if (!config.authDisabled && (res.locals.authUser as AuthUser | undefined)?.role !== 'admin') result.recentAuditLogs = []
+    res.json(result)
+  })
   app.get('/api/export/analytics.csv', (req, res) => sendCsv(res, 'isemotalk-analytics.csv', exportAnalyticsCsv(db, filterOf(req))))
   app.get('/api/export/reviews.csv', (req, res) => {
     const ids = str(req.query.ids)?.split(',').filter(Boolean)
@@ -329,9 +381,25 @@ export function createApp({ db, config, client, pipeline }: AppDeps) {
     res.setHeader('Content-Disposition', 'attachment; filename="isemotalk-feedback.jsonl"')
     res.send(exportFeedbackJsonl(db, str(req.query.provenance)))
   })
+  app.get('/api/calls/:id/export.feedback.jsonl', (req, res) => {
+    if (!repo.getCallRow(db, req.params.id)) throw new HttpError(404, 'Không tìm thấy cuộc gọi.')
+    res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8')
+    res.setHeader('Content-Disposition', `attachment; filename="${req.params.id}.feedback.jsonl"`)
+    res.send(exportFeedbackJsonl(db, undefined, req.params.id))
+  })
   app.get('/api/calls/:id/export.csv', (req, res) => {
     if (!repo.getCallRow(db, req.params.id)) throw new HttpError(404, 'Không tìm thấy cuộc gọi.')
     sendCsv(res, `${req.params.id}.csv`, exportReviewsCsv(db, [req.params.id]))
+  })
+  app.get('/api/calls/:id/export.qa.json',(req,res)=>{
+    const c=repo.getCallDetail(db,req.params.id)
+    if(!c)throw new HttpError(404,'Không tìm thấy cuộc gọi.')
+    if(req.query.version!==String(c.version))throw new HttpError(409,'Phiên bản đã thay đổi. Hãy tải lại trước khi xuất.')
+    const record=decisionRecord(c)
+    if(!record)throw new HttpError(409,'Chỉ xuất phiếu QA đã chốt.')
+    res.setHeader('Content-Disposition','attachment; filename="QA-'+encodeURIComponent(c.id)+'-v'+c.version+'.json"')
+    res.setHeader('Cache-Control','private, no-store')
+    res.json(record)
   })
   app.get('/api/calls/:id/export.json', (req, res) => {
     const c = repo.getCallDetail(db, req.params.id)
@@ -342,9 +410,10 @@ export function createApp({ db, config, client, pipeline }: AppDeps) {
 
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Đường dẫn API không tồn tại.')))
 
-  if (process.env.NODE_ENV === 'production') {
+  const localDemo = process.env.NODE_ENV === 'development' && process.env.ISEMO_DEMO_STATIC === '1'
+  if (process.env.NODE_ENV === 'production' || localDemo) {
     const dist = path.resolve('dist')
-    if (!fs.existsSync(path.join(dist, 'index.html'))) throw new Error('Production requires npm run build before start')
+    if (!fs.existsSync(path.join(dist, 'index.html'))) throw new Error('Static hosting requires npm run build before start')
     app.use(express.static(dist, { index: false, fallthrough: true }))
     app.use((req, res, next) => {
       if (req.method !== 'GET' || path.extname(req.path) || !req.accepts('html')) return next()

@@ -1,3 +1,5 @@
+import { blankSheet, cleanSheet, type Sheet } from '../../shared/workflow'
+import { normalizeFollowUp, type FollowUp } from '../../shared/qaCompletion'
 import type {
   CallDetail,
   EmoStatus,
@@ -35,6 +37,7 @@ export const PRIORITY_LABEL_VI: Record<Priority, string> = {
   high: 'Ưu tiên cao',
   medium: 'Trung bình',
   low: 'Thấp',
+  unscored: 'Chưa đủ dữ liệu',
 }
 
 export const REVIEW_STATUS_LABEL_VI: Record<ReviewStatus, string> = {
@@ -58,6 +61,7 @@ export const PROVENANCE_LABEL_VI: Record<Provenance, string> = {
 
 export const OP_STATUS_LABEL_VI: Record<OpStatus, string> = {
   unassessed: 'Chưa đánh giá',
+  inconclusive: 'Chưa đủ căn cứ',
   compliant: 'Đạt chuẩn SOP',
   minor_issue: 'Cần nhắc nhở',
   violation: 'Vi phạm SOP',
@@ -65,6 +69,7 @@ export const OP_STATUS_LABEL_VI: Record<OpStatus, string> = {
 
 export const EMO_STATUS_LABEL_VI: Record<EmoStatus, string> = {
   unassessed: 'Chưa đánh giá',
+  inconclusive: 'Chưa đủ căn cứ',
   confirmed_calm: 'Ổn định',
   customer_frustrated: 'Khách bức xúc',
   escalated_risk: 'Rủi ro leo thang',
@@ -102,7 +107,7 @@ export function formatDecimal(value: number | null | undefined, digits = 2): str
 
 export function formatRiskScore(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return 'N/A'
-  return `${Math.round(value)}/100`
+  return `${Math.round(value)}/85`
 }
 
 export function formatSecondsClock(seconds: number | null | undefined): string {
@@ -149,7 +154,7 @@ export function isUnresolvedAbstain(u: Pick<UtteranceDto, 'decision' | 'review'>
   return u.decision === 'ABSTAIN' && u.review.decision === null
 }
 
-/** Backend blocks complete=true when an utterance with a fused prediction has edited text and no verdict. */
+/** An edited transcript needs an explicit verdict to count toward final label metrics. */
 export function isUnreviewedEdited(u: Pick<UtteranceDto, 'textEdited' | 'fused' | 'review'>): boolean {
   return u.textEdited && u.fused !== null && u.review.decision === null
 }
@@ -232,6 +237,8 @@ export function summarizeSystemStatus(data: SystemStatusResponse | undefined, is
 
 // ---- Review draft builder (preserves baseVersion, never resends unchanged verdicts on text edit) ----
 export interface ReviewDraftState {
+  sheet: Sheet
+  followUp: FollowUp
   callId: string
   baseVersion: number
   /** Explicit verdict action on the current draft text (not inherited from saved state). */
@@ -255,6 +262,8 @@ export function createInitialReviewDraft(call: CallDetail, actor = 'qa_reviewer'
     opStatus: call.opStatus,
     emoStatus: call.emoStatus,
     overallNote: call.overallNote,
+    sheet:call.sheet?cleanSheet(call.sheet):blankSheet(),
+    followUp: { owner:'', action:'', due:'', outcome:'', ...call.followUp },
     utterances: {},
     moments: {},
   }
@@ -307,7 +316,7 @@ export function patchDraftAssessments(draft: ReviewDraftState, patch: { opStatus
 export function hasDirtyDraft(call: CallDetail, draft: ReviewDraftState): boolean {
   if (call.id !== draft.callId || call.version !== draft.baseVersion) return true
   const body = buildReviewRequestBody(call, draft)
-  return !!(body.utterances || body.moments || body.opStatus !== undefined || body.emoStatus !== undefined || body.overallNote !== undefined)
+  return !!(body.sheet || body.followUp !== undefined || body.utterances || body.moments || body.opStatus !== undefined || body.emoStatus !== undefined || body.overallNote !== undefined)
 }
 
 /**
@@ -369,7 +378,16 @@ export function buildReviewRequestBody(
   if (draft.opStatus !== call.opStatus || (evidenceChanged && draft.freshAssessments.opStatus)) body.opStatus = draft.opStatus
   if (draft.emoStatus !== call.emoStatus || (evidenceChanged && draft.freshAssessments.emoStatus)) body.emoStatus = draft.emoStatus
   if (draft.overallNote.trim() !== call.overallNote.trim()) body.overallNote = draft.overallNote.trim()
-  if (complete !== undefined) body.complete = complete
+  const sheet = cleanSheet(draft.sheet)
+  if(JSON.stringify(sheet)!==JSON.stringify(call.sheet??blankSheet()))body.sheet=sheet
+  const followUp = normalizeFollowUp(draft.followUp)
+  if (JSON.stringify(followUp) !== JSON.stringify(normalizeFollowUp(call.followUp))) body.followUp = followUp
+  // A standalone follow-up update leaves the previous OP and EMO decision in force.
+  const labelsOnly=!!call.sheet && (body.utterances||body.moments) && !evidenceChanged && !Object.values(utterances).some(p=>p.flagged!==undefined)
+  const trackOnly = call.reviewStatus === 'reviewed' && !body.sheet &&
+    (labelsOnly || (body.followUp !== undefined && !body.utterances && !body.moments)) && body.opStatus === undefined &&
+    body.emoStatus === undefined && body.overallNote === undefined
+  if (complete !== undefined && !(trackOnly && !complete)) body.complete = complete
   return body
 }
 /** Project the exact review request onto the pinned snapshot for pending banners.

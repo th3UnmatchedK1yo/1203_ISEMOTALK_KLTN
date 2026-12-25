@@ -88,8 +88,21 @@ function makeCallDetail(utterances: UtteranceDto[]): CallDetail {
 const guard={hasOpenInlineEdit:false,isSaving:false,versionConflict:false,reconciliationRequired:false}
 describe('Studio integration guards',()=>{
  it('validates call identity, version and required arrays before replacing snapshot',()=>{const c=makeCallDetail([makeUtterance()]);assert.equal(validateStudioSnapshot(c,c.id,3),c);assert.throws(()=>validateStudioSnapshot(c,'other'));assert.throws(()=>validateStudioSnapshot(c,c.id,4));assert.throws(()=>validateStudioSnapshot({...c,version:NaN},c.id));assert.throws(()=>validateStudioSnapshot({...c,moments:null} as unknown as CallDetail,c.id))})
- it('save pending draft without completing; complete blocks unresolved ABSTAIN',()=>{const c=makeCallDetail([makeUtterance({decision:'ABSTAIN'})]);const d=patchDraftUtterance(c,createInitialReviewDraft(c),'u0001',{note:'raw   '});const b=prepareStudioReview(c,d,false,guard);assert.equal(b.baseVersion,3);assert.equal(b.complete,false);assert.throws(()=>prepareStudioReview(c,d,true,guard));assert.equal(d.utterances.u0001.note,'raw   ')})
+ it('save pending draft without completing; complete blocks missing OP/EMO',()=>{const c=makeCallDetail([makeUtterance({decision:'ABSTAIN'})]);const d=patchDraftUtterance(c,createInitialReviewDraft(c),'u0001',{note:'raw   '});const b=prepareStudioReview(c,d,false,guard);assert.equal(b.baseVersion,3);assert.equal(b.complete,false);assert.throws(()=>prepareStudioReview(c,d,true,guard));assert.equal(d.utterances.u0001.note,'raw   ')})
  it('blocks save after version conflict, uncertain outcome, open editor or lock',()=>{const c=makeCallDetail([makeUtterance()]);const d=patchDraftUtterance(c,createInitialReviewDraft(c),'u0001',{flagged:true});for(const flags of [{versionConflict:true},{reconciliationRequired:true},{hasOpenInlineEdit:true},{isSaving:true},{disabled:true}])assert.throws(()=>prepareStudioReview(c,d,false,{...guard,...flags}));assert.equal(d.baseVersion,3);assert.equal(d.utterances.u0001.flagged,true)})
  it('requires clean draft and ready snapshot for swap',()=>{const c=makeCallDetail([makeUtterance()]);const d=createInitialReviewDraft(c);assert.equal(canSwapStudio(c,d,false,false),true);assert.equal(canSwapStudio(c,d,true,false),false);assert.equal(canSwapStudio(c,patchDraftUtterance(c,d,'u0001',{flagged:true}),false,false),false);assert.equal(canSwapStudio(c,d,false,true),false)})
  it('prevents old-version draft serialization against new snapshot',()=>{const c=makeCallDetail([makeUtterance()]);assert.throws(()=>prepareStudioReview({...c,version:4},createInitialReviewDraft(c),true,guard),/snapshot/)})
+})
+
+it('requires OP and EMO even with no pending labels, but allows completion with unresolved ABSTAIN', () => {
+  const calm = makeCallDetail([makeUtterance()])
+  assert.throws(() => prepareStudioReview(calm,createInitialReviewDraft(calm),true,guard),/OP|EMO/)
+  const c = makeCallDetail([makeUtterance({decision:'ABSTAIN'})])
+  const draft = { ...createInitialReviewDraft(c), opStatus:'compliant' as const, emoStatus:'confirmed_calm' as const }
+  const body = prepareStudioReview(c,draft,true,guard)
+  assert.equal(body.complete,true)
+  assert.equal(body.utterances,undefined)
+  assert.throws(() => prepareStudioReview(c,{...draft,emoStatus:'escalated_risk'},true,guard),/gắn cờ/i)
+  const flagged = patchDraftUtterance(c,{...draft,emoStatus:'escalated_risk'},'u0001',{flagged:true})
+  assert.equal(prepareStudioReview(c,flagged,true,guard).complete,true)
 })

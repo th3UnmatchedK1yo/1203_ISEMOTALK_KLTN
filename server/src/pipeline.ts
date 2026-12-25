@@ -236,6 +236,8 @@ export class Pipeline {
 
         const ended = new Date().toISOString()
         for (const e of nextLog) {
+          // endedAt marks receipt of the batch. Only the worker can time its own stages.
+          if (e.stage !== 'finalize') delete e.inferenceMs
           if (e.stage === 'validate' && e.state !== 'skipped') {
             e.state = 'done'
             e.detail = `${p.duration.toFixed(1)} giây · ${p.channels === 1 ? 'mono' : p.channels + ' kênh'} · ${p.sampleRate} Hz`
@@ -252,6 +254,10 @@ export class Pipeline {
             e.state = 'done'
             e.detail = `${res.predictions.length} câu (remote analyze)${prov === 'mock' ? ' · mô phỏng' : ''}`
             e.endedAt = ended
+          }
+          if (e.state === 'done' && e.stage !== 'finalize') {
+            const ms = res.stageDurationsMs?.[e.stage]
+            if (ms !== undefined) e.inferenceMs = ms
           }
         }
         this.save(id, nextLog)
@@ -370,7 +376,7 @@ export class Pipeline {
           const end = utts().reduce((m, u) => Math.max(m, u.end), 0)
           repo.updateCall(this.db, id, { duration: end })
         }
-        return { detail: `Rủi ro ${d.riskScore}/100 (${d.priority}) · ${d.abstainCount} Abstain · ${d.conflictCount} Bất đồng` }
+        return { detail: `Ưu tiên KH ${d.riskScore == null ? 'N/A' : d.riskScore + '/85'} · ${d.abstainCount} Abstain · ${d.conflictCount} Bất đồng` }
       }
     }
   }
