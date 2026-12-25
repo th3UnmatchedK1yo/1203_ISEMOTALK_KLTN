@@ -179,7 +179,7 @@ def enrich_prediction(
     cset = extra.get("conformal_set")
     decision = extra.get("decision")
     reason = extra.get("abstain_reason")
-    conflict = bool(jsd is not None and jsd >= conflict_threshold)
+    conflict = bool(jsd is not None and jsd > conflict_threshold)
     if not mock and "conflict_alert" in extra:
         # Frozen v2.2 carries its exact strict-threshold decision. JSD remains
         # recomputed from the exposed distributions for the public API.

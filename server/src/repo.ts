@@ -230,7 +230,7 @@ export const ATTENTION_SQL = `c.status = 'ready' AND (${EFFECTIVE_REVIEW_SQL}) <
 const PENDING_LABEL_SQL = `u.call_id=c.id AND u.review_decision IS NULL AND (
   u.decision='ABSTAIN' OR (u.fu_emotion IS NOT NULL AND u.orig_text IS NOT NULL AND u.orig_text!=u.text)
   OR (u.ac_emotion IS NOT NULL AND u.lx_emotion IS NOT NULL AND
-    COALESCE(u.conflict_alert, u.jsd_cross_modal>=0.25,
+    COALESCE(u.conflict_alert, u.jsd_cross_modal>0.25,
       u.agreement='conflict' AND u.decision IS NULL AND u.metadata_status IS NULL
       AND MAX(u.ac_conf,u.lx_conf)>=0.6)))`
 const LABEL_QUEUE_SQL = `c.status='ready' AND EXISTS (SELECT 1 FROM utterances u WHERE ${PENDING_LABEL_SQL})`

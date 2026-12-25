@@ -323,6 +323,9 @@ export interface AnalyticsResponse {
     unreviewedEdited: number
     abstainRate: number | null
     autoAcceptRate: number | null
+    comparableAccepted: number
+    acceptedMismatches: number
+    reviewedAcceptedMismatchRate: number | null
   }
   assessments: {
     opStatus: Record<OpStatus, number>

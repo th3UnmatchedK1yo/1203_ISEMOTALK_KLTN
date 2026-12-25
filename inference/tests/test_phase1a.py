@@ -127,3 +127,12 @@ def test_limits(tmp_path):
 def test_out_of_bounds(tmp_path):
     with TestClient(create_app(settings(tmp_path))) as client:
         assert analyze(client, {'utterances_json':json.dumps([{'start':5,'end':6}])}).status_code == 400
+
+
+@pytest.mark.parametrize('jsd,expected', [(0.25, False), (0.250001, True)])
+def test_conflict_threshold_is_strict(monkeypatch, jsd, expected):
+    monkeypatch.setattr("app.adapters.base.compute_jsd_base2", lambda *_: jsd)
+    probs = [.7, .1, .1, .1]
+    output = SerOutput(probs, acoustic=probs, lexical=probs)
+    p = enrich_prediction(SerItem('x', 0, 1, 'a', 'agent'), output, mock=True)
+    assert p['conflictAlert'] is expected

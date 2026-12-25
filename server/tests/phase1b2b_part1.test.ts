@@ -91,6 +91,33 @@ it('selective coverage denominator excludes legacy and unknown decisions', () =>
   ready(db, 'CALL-0002', [legacy()], 'imported')
   assert.equal(buildAnalytics(db, { provenance: 'imported' }).selective.abstainRate, null)
 }))
+it('compares only human-reviewed automatic labels with an unchanged transcript', () => withDb(db => {
+  ready(db, 'CALL-0001', [
+    accept(), accept({start:3,end:4}), abstain({start:4,end:5}),
+    accept({start:5,end:6, text:'Edited', originalText:'Before'}), accept({start:6,end:7}),
+  ])
+  assert.equal(buildAnalytics(db, {}).selective.reviewedAcceptedMismatchRate, null)
+  verdict(db,'CALL-0001','u0001','corrected','sad')
+  verdict(db,'CALL-0001','u0002','confirmed',null)
+  verdict(db,'CALL-0001','u0003','corrected','happy')
+  verdict(db,'CALL-0001','u0004','corrected','neutral')
+  const s = buildAnalytics(db, {}).selective
+  assert.equal(s.autoAccept, 4)
+  assert.equal(s.comparableAccepted, 2)
+  assert.equal(s.acceptedMismatches, 1)
+  assert.equal(s.reviewedAcceptedMismatchRate, .5)
+}))
+
+it('keeps JSD equality below the strict conflict threshold in counts, queue and report', () => withDb(db => {
+  ready(db, 'CALL-0001', [accept({conflictAlert:null, jsdCrossModal:.25})])
+  ready(db, 'CALL-0002', [accept({conflictAlert:null, jsdCrossModal:.250001})])
+  assert.equal(repo.getCallDetail(db,'CALL-0001')!.conflictCount, 0)
+  assert.equal(repo.getCallDetail(db,'CALL-0002')!.conflictCount, 1)
+  assert.equal(repo.listCalls(db,{labels:true}).total,1)
+  const m=buildAnalytics(db,{}).modality
+  assert.equal(m.jsdAssessed,2)
+  assert.equal(m.jsdConflicts,1)
+}))
 it('keeps accepted model, final hybrid, and actual reviewed human emotion separate', () => withDb(db => {
   ready(db, 'CALL-0001', [accept(), abstain({ start: 3, end: 6 }), accept({ start: 6, end: 9, text: 'Edited', originalText: 'Before' })])
   verdict(db, 'CALL-0001', 'u0002', 'corrected', 'sad')

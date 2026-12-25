@@ -37,11 +37,18 @@ jobs:
       - run: python -m pytest -q data_pipeline
       - run: npm run test:inference
       - run: python scripts/smoke-local.py
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Build and smoke-test the isolated Compose demo
         run: |
           export ISEMO_ADMIN_PASSWORD="$(openssl rand -hex 24)"
           export ISEMO_QA_PASSWORD="$(openssl rand -hex 24)"
           export INFERENCE_API_KEY="$(openssl rand -hex 32)"
           trap 'docker compose down --volumes' EXIT
-          docker compose up -d --build --wait
-          curl -fsS --retry 10 --retry-connrefused http://127.0.0.1:3301/api/health
+          docker compose up -d --build --wait || { docker compose logs --tail 40; exit 1; }
+          curl -fsS --retry 4 --retry-all-errors http://127.0.0.1:3301/api/health

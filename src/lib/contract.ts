@@ -144,7 +144,7 @@ export function classifyMetadataKind(u: Pick<UtteranceDto,
 export function hasModalConflict(u: UtteranceDto): boolean {
   if (!u.acoustic || !u.lexical) return false
   if (u.conflictAlert != null) return u.conflictAlert
-  if (u.jsdCrossModal != null) return u.jsdCrossModal >= 0.25
+  if (u.jsdCrossModal != null) return u.jsdCrossModal > 0.25
   return u.metadataStatus == null && u.decision == null && u.agreement === 'conflict' &&
     Math.max(u.acoustic.confidence, u.lexical.confidence) >= 0.6
 }

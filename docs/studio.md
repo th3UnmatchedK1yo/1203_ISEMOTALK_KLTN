@@ -40,3 +40,9 @@ Các giới hạn mới ở Express đều tắt khi biến môi trường vắn
 
 - ISEMO_AUDIO_MINUTES_24H giới hạn tổng phút bản ghi đưa đi xử lý theo ID tài khoản trong cửa sổ 24 giờ. Đo tại máy web bằng FFprobe và FFmpeg trước khi gửi đi, làm tròn lên giây. Mỗi lần nhận việc, kể cả thử lại, được tính một lần, kể cả khi xử lý thất bại. Xóa cuộc gọi không hoàn lại phút. Nhập kết quả có sẵn không tiêu ngân sách inference. Tài khoản dùng chung tiêu cùng hạn mức.
 - ISEMO_MAX_ACTIVE_JOBS giới hạn số việc đang chờ và đang xử lý trong cùng DB, gồm tải lên, nhập và thử lại. Vượt giới hạn trả HTTP 429. Hai giới hạn trên không kiểm soát VRAM, thời gian sống của tiến trình GPU hoặc người gọi trực tiếp tới dịch vụ Python. Gói này không thay vòng đời worker hay cấu hình Cloudflare.
+
+## Đọc chỉ số AI
+
+- Phạm vi tự nhận nhãn bằng số lượt AUTO_ACCEPT chia số lượt có quyết định AUTO_ACCEPT hoặc ABSTAIN. Các bản cũ thiếu quyết định được đếm riêng.
+- Tỷ lệ khác nhãn QA trên các lượt tự nhận chỉ xét những lượt có nhãn do QA đối chiếu và giữ nguyên lời thoại. Tử số là số nhãn khác dự đoán gốc. Nếu mẫu số bằng 0, chỉ số chưa xác định. Việc QA chủ động chọn mẫu có thể làm thay đổi tỷ lệ này.
+- Cờ xung đột là thông tin bổ sung. Giữ cờ do worker trả về. Khi thiếu cờ và có JSD, chỉ bật khi JSD lớn hơn 0,25. Cột thống kê JSD tính trực tiếp trên các lượt có giá trị JSD.

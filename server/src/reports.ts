@@ -116,6 +116,8 @@ export function buildAnalytics(db: DB, f: AnalyticsFilter) {
     decisionKnown: 0,
     decisionUnknown: 0,
     autoAccept: 0,
+    comparableAccepted: 0,
+    acceptedMismatches: 0,
     abstain: 0,
     emptyConformal: 0,
     resolvedAbstain: 0,
@@ -159,6 +161,11 @@ export function buildAnalytics(db: DB, f: AnalyticsFilter) {
           else selective.unreviewedAbstain++
         } else if (u.decision === 'AUTO_ACCEPT') {
           selective.autoAccept++
+          // This is a reviewer-selected subset, not a population accuracy estimate.
+          if (u.review.decision && !u.textEdited && fe) {
+            selective.comparableAccepted++
+            if (u.fused.emotion !== fe) selective.acceptedMismatches++
+          }
         }
       }
 
@@ -171,7 +178,7 @@ export function buildAnalytics(db: DB, f: AnalyticsFilter) {
         const isConf = hasModalConflict(u)
         if (assessed) conflictAssessed++
         if (isConf) conflicts++
-        if (hasJsd) { jsdAssessed++; if (u.jsdCrossModal! >= 0.25) jsdConflicts++ }
+        if (hasJsd) { jsdAssessed++; if (u.jsdCrossModal! > 0.25) jsdConflicts++ }
         else if (!v2 && u.conflictAlert == null) { legacyAssessed++; if (isConf) legacyConflicts++ }
       }
 
@@ -280,6 +287,8 @@ export function buildAnalytics(db: DB, f: AnalyticsFilter) {
     selective: {
       ...selective,
       abstainRate: selective.decisionKnown ? selective.abstain / selective.decisionKnown : null,
+      reviewedAcceptedMismatchRate: selective.comparableAccepted
+        ? selective.acceptedMismatches / selective.comparableAccepted : null,
       autoAcceptRate: selective.decisionKnown ? selective.autoAccept / selective.decisionKnown : null,
     },
     assessments: { opStatus: opStatusCounts, emoStatus: emoStatusCounts, opVsEmoMatrix },
@@ -425,6 +434,10 @@ export function exportAnalyticsCsv(db: DB, f: AnalyticsFilter): string {
   add('chon_loc_conformal', 'decision_known', a.selective.decisionKnown)
   add('chon_loc_conformal', 'decision_unknown', a.selective.decisionUnknown)
   add('chon_loc_conformal', 'auto_accept', a.selective.autoAccept)
+  add('chon_loc_conformal', 'auto_accept_coverage_pct', pct(a.selective.autoAcceptRate))
+  add('chon_loc_conformal', 'auto_accept_reviewed_unchanged', a.selective.comparableAccepted)
+  add('chon_loc_conformal', 'auto_accept_reviewed_mismatches', a.selective.acceptedMismatches)
+  add('chon_loc_conformal', 'auto_accept_reviewed_mismatch_pct', pct(a.selective.reviewedAcceptedMismatchRate))
   add('chon_loc_conformal', 'abstain', a.selective.abstain)
   add('chon_loc_conformal', 'ty_le_abstain_pct', pct(a.selective.abstainRate))
   add('chon_loc_conformal', 'empty_conformal', a.selective.emptyConformal)

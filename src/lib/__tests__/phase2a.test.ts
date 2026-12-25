@@ -151,7 +151,8 @@ describe('Phase 2A Contract v2 pure helpers', () => {
   it('does not treat legacy disagreement or absent JSD as a v2 conflict', () => {
     assert.equal(hasModalConflict(makeUtterance({ conflictAlert: false, jsdCrossModal: 0.8 })), false)
     assert.equal(hasModalConflict(makeUtterance({ conflictAlert: true })), true)
-    assert.equal(hasModalConflict(makeUtterance({ conflictAlert: null, jsdCrossModal: 0.25 })), true)
+    assert.equal(hasModalConflict(makeUtterance({ conflictAlert: null, jsdCrossModal: 0.25 })), false)
+    assert.equal(hasModalConflict(makeUtterance({ conflictAlert: null, jsdCrossModal: 0.250001 })), true)
     assert.equal(hasModalConflict(makeUtterance({ conflictAlert: null, jsdCrossModal: null, agreement: 'conflict' })), false)
     assert.equal(hasModalConflict(legacy()), true)
     assert.equal(hasModalConflict(legacy({ acoustic: null })), false)

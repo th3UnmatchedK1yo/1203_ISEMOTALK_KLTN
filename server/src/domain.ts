@@ -133,7 +133,7 @@ export function computeAgreement(
 ): Agreement | null {
   if (!acoustic || !lexical) return null
   if (typeof conflictAlert === 'boolean' || (typeof jsdCrossModal === 'number' && Number.isFinite(jsdCrossModal))) {
-    if (conflictAlert ?? (jsdCrossModal! >= conflictThreshold)) return 'conflict'
+    if (conflictAlert ?? (jsdCrossModal! > conflictThreshold)) return 'conflict'
     if (acoustic.emotion !== lexical.emotion || Math.abs(acoustic.confidence - lexical.confidence) > 0.25) return 'partial'
     return 'high'
   }
@@ -154,7 +154,7 @@ const isV2 = (u: Utterance): boolean => u.metadataStatus != null || u.decision !
 export function hasModalConflict(u: Utterance): boolean {
   if (!u.acoustic || !u.lexical) return false
   if (u.conflictAlert != null) return u.conflictAlert
-  if (u.jsdCrossModal != null) return u.jsdCrossModal >= 0.25
+  if (u.jsdCrossModal != null) return u.jsdCrossModal > 0.25
   return !isV2(u) && u.agreement === 'conflict' && Math.max(u.acoustic.confidence, u.lexical.confidence) >= CONF_STRONG
 }
 

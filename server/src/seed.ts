@@ -88,7 +88,7 @@ function buildDemoUtterance(
 
   const jsd = lxProbs ? jsdBase2(acProbs, lxProbs) : null
   // Phase 1A returns false for audio-only (JSD itself remains null).
-  const conflictAlert = jsd != null && jsd >= 0.25
+  const conflictAlert = jsd != null && jsd > 0.25
   const asrConf = isAudioOnly ? null : (opts?.asrConf === undefined ? 0.88 : opts.asrConf)
 
   const sorted = Object.values(fuProbs).sort((x, y) => y - x)
