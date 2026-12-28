@@ -83,7 +83,7 @@ export function BusinessPanel({
   const clipDuration = clips.reduce((a, b) => a + b.end - b.start, 0)
   const hasAudio = !!(call.hasAudio && call.audioUrl)
   const hasCustomer = turns.some((t) => t.speaker === 'customer')
-  const parts = scoreParts(
+  const parts = call.riskScore == null ? null : scoreParts(
     call.negativeRatio,
     call.escalationCount,
     call.moments.some((m) => m.type === 'sustained_negative'),
@@ -143,6 +143,9 @@ export function BusinessPanel({
                     ? 'Chưa đủ tín hiệu cảm xúc khách hàng'
                     : 'Ưu tiên nghe ' + call.riskScore + '/85 · xem căn cứ'}
             </summary>
+            {!changed && call.customerCoverage != null && (
+              <p>Độ phủ nhãn trên lời khách {Math.floor(call.customerCoverage * 100)}%. Ngưỡng thử nghiệm để xếp điểm là 50%. Chuỗi tiêu cực cần đủ 20 giây nói.</p>
+            )}
             {!changed && parts && (
               <p>
                 {parts[0]}/40 theo tỷ lệ thời lượng tiêu cực · {parts[1]}/20 chuyển xấu · {parts[2]}/25 kéo dài.

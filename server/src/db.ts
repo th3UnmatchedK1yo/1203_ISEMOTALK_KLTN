@@ -139,6 +139,7 @@ function migrate(db: DB): void {
   ensureColumns(db, 'calls', [
     ['risk_score', 'REAL'],
     ['customer_model_seconds', 'REAL'],
+    ['customer_speech_seconds', 'REAL'],
     ['follow_up', 'TEXT'],
     ['case_sheet', 'TEXT'],
     ['abstain_count', 'INTEGER NOT NULL DEFAULT 0'],
@@ -176,7 +177,7 @@ export function openDb(file: string): DB {
       // Pre-pipeline archives have no processing status or complete evidence schema.
       const columns = new Set((db.pragma('table_info(calls)') as {name:string}[]).map(c => c.name))
       if (['status','negative_ratio','dominant_emotion','updated_at'].every(name => columns.has(name))) {
-        const legacy = db.prepare("SELECT id FROM calls WHERE status='ready' AND customer_model_seconds IS NULL").all() as {id:string}[]
+        const legacy = db.prepare("SELECT id FROM calls WHERE status='ready' AND (customer_model_seconds IS NULL OR customer_speech_seconds IS NULL)").all() as {id:string}[]
         for (const {id} of legacy) refreshDerived(db, id, true)
       }
       db.exec('CREATE INDEX IF NOT EXISTS idx_calls_risk ON calls(risk_score)')

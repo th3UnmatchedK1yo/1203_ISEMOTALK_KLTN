@@ -43,6 +43,7 @@ export interface CallListItem {
   error: string | null
   priority: Priority
   riskScore: number | null
+  customerCoverage: number | null
   dominantEmotion: Emotion | null
   negativeRatio: number | null
   momentCount: number
@@ -199,6 +200,8 @@ function mapListItem(r: Row): CallListItem {
     error: r.error ?? null,
     priority: r.priority,
     riskScore: r.risk_score ?? null,
+    customerCoverage: r.customer_speech_seconds > 0 && r.customer_model_seconds != null
+      ? Math.min(1, r.customer_model_seconds / r.customer_speech_seconds) : null,
     dominantEmotion: r.dominant_emotion ?? null,
     negativeRatio: r.customer_model_seconds > 0 ? r.negative_ratio : null,
     momentCount: r.moment_count,
@@ -570,13 +573,13 @@ export function refreshDerived(db: DB, callId: string, preserveTimestamp = false
   const d = derive(getUtterances(db, callId))
   db.prepare(
     `UPDATE calls SET
-       priority=?, risk_score=?, dominant_emotion=?, negative_ratio=?, customer_model_seconds=?,
+       priority=?, risk_score=?, dominant_emotion=?, negative_ratio=?, customer_model_seconds=?, customer_speech_seconds=?,
        moment_count=?, escalation_count=?, recovery_count=?, disagreement_count=?,
        abstain_count=?, conflict_count=?, avg_confidence=?, updated_at=COALESCE(?,updated_at)
      WHERE id=?`,
   ).run(
     // Existing negative_ratio is NOT NULL. The explicit denominator distinguishes N/A from 0%.
-    d.priority, d.riskScore, d.dominantEmotion, d.negativeRatio ?? 0, d.customerModelSeconds,
+    d.priority, d.riskScore, d.dominantEmotion, d.negativeRatio ?? 0, d.customerModelSeconds, d.customerSpeechSeconds,
     d.momentCount, d.escalationCount, d.recoveryCount, d.disagreementCount,
     d.abstainCount, d.conflictCount, d.avgConfidence, preserveTimestamp ? null : new Date().toISOString(), callId,
   )

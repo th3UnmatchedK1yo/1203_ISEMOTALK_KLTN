@@ -166,7 +166,8 @@ export function clamp01(n: number): number {
 const CONF_STRONG = 0.6
 const CONF_RECOVERY = 0.5
 const CONF_HIGH = 0.85
-const SUSTAINED_MIN_RUN = 3
+// Provisional review policy. Never infer call priority from a minority of labelled speech.
+export const MIN_CUSTOMER_COVERAGE = 0.5
 const SUSTAINED_MIN_SECONDS = 20
 // A brief pause can separate two customer turns. Silence never adds speech time.
 export const MAX_NEGATIVE_GAP_SECONDS = 3
@@ -266,7 +267,7 @@ export function detectMoments(utterances: Utterance[]): Moment[] {
   function flush(splitByGap = false) {
     if (run.length === 0) return
     const seconds = spokenSeconds(run)
-    if (run.length >= SUSTAINED_MIN_RUN || seconds >= SUSTAINED_MIN_SECONDS) {
+    if (seconds >= SUSTAINED_MIN_SECONDS) {
       // A shortened prefix must not inherit a review of a longer, pre-upgrade span.
       const id = 'sustained_negative:' + run[0].id + (splitByGap ? ':' + run[run.length - 1].id : '')
       moments.push({
@@ -311,10 +312,12 @@ export function detectMoments(utterances: Utterance[]): Moment[] {
 
 export interface CallDerived {
   priority: Priority
-  riskScore: number | null // 0..85, null if no usable customer speech
+  riskScore: number | null // 0..85, null if insufficient customer coverage
   dominantEmotion: Emotion | null
   negativeRatio: number | null
   customerModelSeconds: number
+  customerSpeechSeconds: number
+  customerCoverage: number | null
   momentCount: number
   escalationCount: number
   recoveryCount: number
@@ -332,9 +335,12 @@ export function priorityScore(negativeRatio: number | null, escalations: number,
 export function derive(utterances: Utterance[]): CallDerived {
   const predicted = utterances.filter(u => u.fused)
   const moments = detectMoments(utterances)
-  const basis = predicted.filter(u => u.speaker === 'customer' && usablePrediction(u) && validInterval(u))
+  const customer = utterances.filter(u => u.speaker === 'customer' && validInterval(u))
     .sort((a,b) => a.start - b.start)
+  const customerSpeechSeconds = spokenSeconds(customer)
+  const basis = customer.filter(usablePrediction)
   const { seconds: customerModelSeconds, ratio: negativeRatio } = durationStats(basis, modelLabel)
+  const customerCoverage = customerSpeechSeconds > 0 ? Math.min(1, customerModelSeconds / customerSpeechSeconds) : null
   // Compare speech time by class, avoiding double-counting repeated overlapping spans.
   const tallies = EMOTIONS.map(emotion => ({emotion, seconds:spokenSeconds(basis.filter(u => u.fused!.emotion === emotion))}))
   const dominantEmotion = basis.length ? tallies.sort((a,b) => b.seconds - a.seconds)[0].emotion : null
@@ -343,8 +349,8 @@ export function derive(utterances: Utterance[]): CallDerived {
   const conflictCount = utterances.filter(hasModalConflict).length
   const abstainCount = utterances.filter(u => u.decision === 'ABSTAIN').length
   const avgConfidence = predicted.length ? predicted.reduce((a,u) => a + u.fused!.confidence, 0) / predicted.length : null
-  const riskScore = priorityScore(negativeRatio, escalationCount, moments.some(m => m.type === 'sustained_negative'))
+  const riskScore = customerCoverage == null || customerCoverage < MIN_CUSTOMER_COVERAGE ? null : priorityScore(negativeRatio, escalationCount, moments.some(m => m.type === 'sustained_negative'))
   const priority: Priority = riskScore == null ? 'unscored' : riskScore >= 50 ? 'high' : riskScore >= 25 ? 'medium' : 'low'
-  return { priority, riskScore, dominantEmotion, negativeRatio, customerModelSeconds, momentCount: moments.length,
+  return { priority, riskScore, dominantEmotion, negativeRatio, customerModelSeconds, customerSpeechSeconds, customerCoverage, momentCount: moments.length,
     escalationCount, recoveryCount, disagreementCount: conflictCount, abstainCount, conflictCount, avgConfidence }
 }

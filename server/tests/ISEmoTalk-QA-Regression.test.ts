@@ -49,9 +49,9 @@ describe('Đối chứng', () => {
     const call = seed(db, 'C2', [turn('customer', 'neutral', 0, 'ABSTAIN'), turn('agent', 'neutral', 1)])
     assert.equal(call.negativeRatio, null)
   }))
-  it('Ba lượt liên tiếp tiêu cực của KH tạo một đoạn kéo dài', () => withDb(db => {
+  it('Ba mảnh ngắn không đủ bằng chứng cho chuỗi tiêu cực kéo dài', () => withDb(db => {
     const call = seed(db, 'C3', [0, 1, 2].map(t => turn('customer', 'angry', t)))
-    assert.equal(call.moments.filter(m => m.type === 'sustained_negative').length, 1)
+    assert.equal(call.moments.filter(m => m.type === 'sustained_negative').length, 0)
   }))
   it('Lưu nháp giữ lượt chưa chốt và ghi nhận OP cùng EMO', () => withDb(db => {
     const call = seed(db, 'C4', [turn('customer', 'neutral', 0, 'ABSTAIN')])
@@ -102,7 +102,7 @@ describe('Tiêu chí đề xuất cho QA vận hành', () => {
   }))
   it('Tám ca chờ gán nhãn không đẩy ca KH tiêu cực liên tiếp khỏi danh sách nghiệp vụ', () => withDb(db => {
     for (let i = 0; i < 8; i++) seed(db, 'uncertain-' + i, [turn('unknown', 'neutral', 0, 'ABSTAIN')])
-    const high = seed(db, 'customer-priority', [0, 1, 2].map(t => turn('customer', 'angry', t)))
+    const high = seed(db, 'customer-priority', Array.from({length:20}, (_,i)=>i).map(t => turn('customer', 'angry', t)))
     assert.equal(high.priority, 'high')
     const list = buildAnalytics(db, {}).attention.map(row => row.id)
     assert.ok(list.includes(high.id), 'Danh sách chỉ có ' + list.join(', '))

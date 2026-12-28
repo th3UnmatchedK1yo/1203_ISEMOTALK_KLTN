@@ -134,6 +134,7 @@ export interface CallListItem {
   priority: Priority
   /** Heuristic triage score (0..85). null = insufficient customer data or uncomputed. */
   riskScore: number | null
+  customerCoverage?: number | null
   dominantEmotion: Emotion | null
   /** null when no usable concluded customer predictions exist (must render as N/A, not 0%). */
   negativeRatio: number | null

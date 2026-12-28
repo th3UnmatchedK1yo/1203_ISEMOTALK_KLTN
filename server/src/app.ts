@@ -3,7 +3,8 @@ import {collectCues,decisionRecord} from '../../shared/workflow'
 import {billable, reserve, usage, checkQueue} from './admission'
 import cors from 'cors'
 import { installAuth, type AuthUser } from './auth'
-import { randomUUID } from 'node:crypto'
+import { protocol } from '../../shared/study'
+import { createHash, randomUUID } from 'node:crypto'
 import express, { type NextFunction, type Request, type Response } from 'express'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -171,7 +172,9 @@ export function createApp({ db, config, client, pipeline }: AppDeps) {
 
   // Serve only the assigned representation. Never expose the previous QA answer in a trial.
   app.get('/api/study/:id',(req,res)=>{
-    const arm=z.enum(['A','B','C']).parse(req.query.arm)
+    const arm=z.enum(['A','B','C','D']).parse(req.query.arm)
+    // Stale v1 clients interpret C as the combined condition.
+    if(req.query.v!=='2') throw new HttpError(409,'Đã đổi thiết kế thử nghiệm. Tải lại trang để dùng A/B/C/D.')
     const c=repo.getCallDetail(db,req.params.id)
     if(!c)throw new HttpError(404,'Không tìm thấy cuộc gọi.')
     if(c.status!=='ready'||!c.audioUrl||!c.duration)throw new HttpError(409,'Cần cuộc gọi sẵn sàng, có tệp ghi âm và thời lượng.')
@@ -180,9 +183,13 @@ export function createApp({ db, config, client, pipeline }: AppDeps) {
     if(!raw.length||!raw.some(u=>u.text.trim())||c.utterances.some(u=>c.version>1&&(u.originalText==null||u.originalSpeaker==null)))
       throw new HttpError(409,'Cần dữ liệu gốc để so sánh cùng điều kiện.')
     const turns=arm==='A'?[]:raw.map(({id,start,end,text,speaker})=>({id,start,end,text,speaker}))
-    const cues=arm==='C'?collectCues(raw,studyMoments(raw)):[]
+    const cues=arm==='D'?collectCues(raw,studyMoments(raw)):arm==='C'?collectCues(raw,[]):[]
+    // A common fingerprint for the frozen model inputs. Exclude mutable QA fields.
+    const snapshot=createHash('sha256').update(JSON.stringify([
+      protocol,c.id,c.duration,c.provenance,raw.map(u=>[u.id,u.start,u.end,u.speaker,u.text,u.decision,u.fused]),
+    ])).digest('hex')
     res.setHeader('Cache-Control','private, no-store')
-    res.json({arm,audio:c.audioUrl,provenance:c.provenance,duration:c.duration,turns,cues})
+    res.json({protocol,snapshot,arm,audio:c.audioUrl,provenance:c.provenance,duration:c.duration,turns,cues})
   })
 
   app.get('/api/calls/:id', (req, res) => {

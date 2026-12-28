@@ -1,426 +1,339 @@
 .isemo-home {
-  --ink: #081329;
-  --paper: #f6f7ff;
-  --muted: #bac9e0;
-  --lake: #97e8ea;
-  --rim: rgba(180, 210, 250, 0.19);
-  --edge: clamp(22px, 5.5vw, 110px);
-  background: var(--ink);
-  color: var(--paper);
+  --ink: #102624;
+  --muted: #4c615e;
+  --accent: #ad411b;
+  --line: #ccd5d2;
+  --paper: #f6f7f2;
+  background: var(--paper);
+  color: var(--ink);
+  min-height: 100svh;
+  font: 450 16px/1.65 var(--font-body);
   overflow: clip;
-  font: 400 15px/1.6 var(--font-body);
 }
 .isemo-home > header,
-.isemo-home footer,
-.intro-bottom {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 26px var(--edge);
-  position: relative;
-  z-index: 3;
+.call-hero,
+.isemo-home #workflow {
+  width: min(89%, 1320px);
+  margin: auto;
 }
 .isemo-home > header {
-  position: absolute;
-  inset: 0 0 auto;
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  font-size: 14px;
-}
-.intro-logo {
-  display: inline-flex;
-  gap: 10px;
+  display: flex;
   align-items: center;
-  justify-self: start;
-  font-size: 21px;
-  letter-spacing: -0.05em;
+  gap: 38px;
+  padding: 24px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+  font-weight: 600;
+}
+.talk-logo,
+.isemo-home .door,
+.try-call,
+.call-label,
+.sample-options button {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.talk-logo {
+  font-weight: 750;
+  font-size: 22px;
+  letter-spacing: -0.055em;
+  margin-right: auto;
+}
+.talk-logo i {
+  display: block;
+  width: 30px;
+  height: 30px;
+  background:
+    linear-gradient(var(--ink), var(--ink)) left 50%/4px 45% no-repeat,
+    linear-gradient(var(--ink), var(--ink)) 7px 50%/4px 80% no-repeat,
+    linear-gradient(#e96434, #e96434) 14px 50%/4px 100% no-repeat,
+    linear-gradient(var(--ink), var(--ink)) 21px 50%/4px 60% no-repeat;
+}
+.isemo-home .door {
+  padding: 10px 18px;
+  border-radius: 9px;
+  background: var(--ink);
+  color: white;
+  font-size: 14px;
   font-weight: 620;
 }
-.intro-logo svg {
-  width: 32px;
-  height: 32px;
-  color: var(--lake);
+.isemo-home .door:hover {
+  background: #21514a;
 }
-.isemo-home nav {
-  display: flex;
-  gap: 40px;
-  font-weight: 600;
-  color: #d0def3;
+.isemo-home :is(a, button):focus-visible {
+  outline: 3px solid #e26738;
+  outline-offset: 4px;
 }
-.isemo-home nav a:hover,
-.isemo-home footer a:hover {
-  color: var(--lake);
-}
-.isemo-home a:focus-visible,
-.isemo-home button:focus-visible {
-  outline: 2px solid #96fbea;
-  outline-offset: 5px;
-}
-.door,
-.action-intro,
-.intro-case aside button {
-  display: inline-flex;
-  align-items: center;
-  gap: 14px;
-  border-radius: 999px;
-  transition:
-    transform 0.25s,
-    background 0.25s;
-}
-.door {
-  justify-self: end;
-  border: 1px solid #9cb4d16b;
-  padding: 10px 19px;
-  background: #ffffff06;
-}
-.door:hover,
-.intro-bottom button:hover {
-  background: #ffffff15;
-}
-.intro-hero {
-  isolation: isolate;
-  position: relative;
-  min-height: max(748px, 100svh);
+.call-hero {
   display: grid;
-  place-items: center;
-  text-align: center;
-  overflow: hidden;
-  padding: 105px var(--edge) clamp(170px, 23svh, 320px);
-  background:
-    radial-gradient(ellipse 65% 65% at 52% 50%, #13285377, transparent),
-    linear-gradient(to bottom, #081128, #0b1935 64%, var(--ink));
-}
-.atmosphere {
-  position: absolute;
-  inset: auto 0 1%;
-  height: 53%;
-  z-index: -1;
-  pointer-events: none;
-  background:
-    radial-gradient(ellipse 27% 42% at 9% 50%, #18d5e12e, transparent),
-    radial-gradient(ellipse 32% 45% at 92% 48%, #9185ff3b, transparent),
-    radial-gradient(ellipse 38% 23% at 51% 58%, #336dfe22, transparent);
-}
-.tide {
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-}
-.tide g {
-  transform-origin: 50% 55%;
-  animation: sea-rise 9s ease-in-out infinite alternate;
-}
-.tide g:nth-of-type(2) {
-  animation-duration: 12s;
-  animation-delay: -7s;
-  animation-direction: alternate-reverse;
-}
-.tide g:nth-of-type(3) {
-  animation-duration: 8s;
-  animation-delay: -3s;
-}
-.tide g:last-child {
-  animation-duration: 14s;
-}
-.isemo-home[data-rest='true'] .tide g {
-  animation-play-state: paused;
-}
-@keyframes sea-rise {
-  0% {
-    transform: translate(-2%, 3%) scale(1.08, 0.94) rotate(1deg);
-  }
-  100% {
-    transform: translate(2%, -4%) scale(1.09, 1.16) rotate(-1.5deg);
-  }
-}
-.intro-copy {
-  display: flex;
+  grid-template-columns: 0.95fr 1.05fr;
   align-items: center;
-  flex-direction: column;
+  gap: 6%;
+  padding: clamp(64px, 9vh, 138px) 0;
+  min-height: min(85vh, 890px);
 }
-.intro-label,
-.intro-kicker,
-.intro-process span,
-.intro-case aside span,
-.intro-bottom span {
+.call-label,
+.sample-top {
   font-size: 11px;
-  letter-spacing: 0.17em;
+  letter-spacing: 0.12em;
+  font-weight: 700;
   text-transform: uppercase;
-  font-weight: 580;
-  color: var(--lake);
 }
-.intro-label,
-.intro-kicker {
-  display: flex;
-  align-items: center;
-  gap: 15px;
+.call-label {
+  color: var(--accent);
 }
-.intro-label:before,
-.intro-label:after,
-.intro-kicker:after {
+.call-label:before {
   content: '';
-  display: block;
-  width: 35px;
-  height: 1px;
-  background: #92fbf68c;
+  width: 24px;
+  height: 2px;
+  background: currentColor;
 }
 .isemo-home h1,
-.isemo-home h2,
-.isemo-home h3 {
-  font-family: var(--font-display);
-  font-weight: 600;
+.isemo-home h2 {
+  font-family: var(--font-body);
+  font-weight: 675;
+  line-height: 1.19;
+  letter-spacing: -0.063em;
   text-wrap: balance;
 }
 .isemo-home h1 {
-  font-size: clamp(52px, min(6.4vw, 9.7svh), 98px);
-  line-height: 1.26;
-  letter-spacing: -0.025em;
-  margin: 22px 0;
+  font-size: clamp(44px, 5.3vw, 84px);
+  margin: 22px 0 24px;
 }
 .isemo-home em {
-  position: relative;
-  display: inline-block;
-  isolation: isolate;
+  display: block;
+  color: var(--accent);
   font-style: normal;
-  color: #a2efe7;
 }
-.isemo-home em::before {
-  content: '';
-  position: absolute;
-  z-index: -1;
-  inset: auto -0.05em 0.03em;
-  height: 0.29em;
-  border-radius: 50% 10% 48% 10%;
-  transform: rotate(-2deg);
-  background: linear-gradient(100deg, #4a99b775, #8379e28a);
-}
-.intro-copy p:nth-of-type(2),
-.intro-body > p {
-  max-width: 555px;
+.call-pitch p {
   color: var(--muted);
   font-size: clamp(16px, 1.28vw, 20px);
-  text-wrap: balance;
-  line-height: 1.7;
+  line-height: 1.75;
+  max-width: 490px;
 }
-.action-intro {
-  margin-top: 31px;
-  color: #0a1934;
-  background: #eff8ff;
-  padding: 15px 24px;
-  gap: 24px;
-  font-size: 14px;
-  font-weight: 600;
-  box-shadow: 0 5px 50px #7baaf420;
+.try-call {
+  font-size: 15px;
+  margin-top: 33px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid var(--ink);
+  font-weight: 650;
 }
-.action-intro:hover {
-  background: #adfff3;
-  transform: translateY(-3px);
+.try-call:hover,
+.isemo-home .how:hover {
+  color: var(--accent);
 }
-.intro-bottom {
-  position: absolute;
-  inset: auto 0 0;
-  color: #aec2dc;
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
+.example-wrap {
+  min-width: 0;
 }
-.intro-bottom span {
-  justify-self: start;
-  color: #98aecb;
-  font-variant-numeric: tabular-nums;
-}
-.intro-bottom button,
-.intro-bottom a {
-  display: grid;
-  place-items: center;
-  width: 38px;
-  height: 38px;
-}
-.intro-bottom button {
-  justify-self: end;
-  border: 1px solid var(--rim);
-  border-radius: 50%;
-}
-.intro-body {
-  max-width: 1320px;
-  margin: auto;
-  padding: clamp(58px, 8vw, 127px) var(--edge);
-  border-top: 1px solid var(--rim);
-}
-.intro-body h2 {
-  font-size: clamp(34px, 4.8vw, 72px);
-  line-height: 1.2;
-  letter-spacing: -0.025em;
-  margin: 25px 0;
-}
-.intro-kicker span {
-  color: #899fc2;
-}
-.intro-case {
-  display: grid;
-  grid-template-columns: 1.3fr 1fr;
-  border-radius: 28px;
-  border: 1px solid var(--rim);
-  overflow: hidden;
-  background: #0d1b37;
-  margin: 38px 0 18px;
-}
-.intro-case > div {
-  padding: 19px;
-  display: grid;
-  gap: 4px;
-}
-.intro-case > div button {
-  display: grid;
-  text-align: left;
-  gap: 7px;
-  padding: 19px 24px;
-  border: 1px solid transparent;
-  border-radius: 15px;
-}
-.intro-case > div button:hover {
-  background: #ffffff06;
-}
-.intro-case > div button[aria-pressed='true'] {
-  background: #162e4e;
-  border-color: #648fb780;
-}
-.intro-case > div button span {
-  color: #a7beda;
+.example-wrap small {
+  display: block;
+  color: var(--muted);
+  margin: 16px 4px 0;
   font-size: 12px;
 }
-.intro-case > div button[aria-pressed='true'] span {
-  color: var(--lake);
+.sample-call {
+  scroll-margin-top: 28px;
+  border-radius: 22px;
+  background: #0b2222;
+  color: #f1f9f7;
+  padding: clamp(20px, 2.45vw, 38px);
+  box-shadow: 0 22px 48px -28px #142a2859;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
 }
-.intro-case aside {
+.sample-top {
   display: flex;
-  align-items: start;
+  justify-content: space-between;
+  align-items: center;
+  color: #c0d4cd;
+}
+.sample-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  background: #061818;
+  border-radius: 10px;
+  margin: 21px 0 27px;
+  padding: 4px;
+}
+.sample-options button {
+  padding: 10px 3px;
+  border-radius: 7px;
   justify-content: center;
-  flex-direction: column;
-  gap: 22px;
-  padding: clamp(27px, 4.2vw, 60px);
-  background: radial-gradient(ellipse at 100% 80%, #46357c8c, transparent 75%), #102449;
+  color: #adc3bd;
+  font-weight: 600;
+  font-size: 13px;
+  gap: 6px;
 }
-.isemo-home h3 {
-  font-size: clamp(24px, 2.4vw, 34px);
-  letter-spacing: -0.04em;
-  line-height: 1.22;
+.sample-options [aria-pressed='true'] {
+  background: #c2f5df;
+  color: #0a302a;
 }
-.intro-case aside p,
-.intro-process p {
-  color: #c1cfe7;
-  line-height: 1.8;
+.sample-ruler {
+  position: relative;
+  height: 38px;
+  background: repeating-linear-gradient(to right, #38504d 0 1px, transparent 1px calc(100% / 45));
+  margin-bottom: 20px;
 }
-.intro-case aside button {
-  color: #b3f2ee;
-  font-weight: 550;
-  padding: 6px 0;
+.sample-ruler i {
+  position: absolute;
+  background: #496261;
+  height: 20px;
+  top: 9px;
+  border-radius: 3px;
 }
-.intro-body small,
-.isemo-home footer {
-  color: #99adca;
+.sample-ruler b {
+  position: absolute;
+  top: -5px;
+  bottom: -5px;
+  background: #fff;
+  width: 2px;
+  border-radius: 2px;
+}
+.sample-ruler b:before {
+  content: '';
+  position: absolute;
+  left: -4px;
+  width: 10px;
+  height: 7px;
+  background: white;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+.sample-line {
+  display: grid;
+  grid-template-columns: 50px 1fr 10px;
+  gap: 8px;
+  width: 100%;
+  padding: 13px 9px;
+  border-radius: 7px;
+  text-align: left;
+  align-items: center;
+}
+.sample-line[aria-pressed='true'],
+.sample-line:hover {
+  background: #1b3a39;
+}
+.sample-line span:first-child {
+  font-size: 12px;
+  color: #b0c7c0;
+}
+.sample-line i {
+  width: 7px;
+  height: 7px;
+  background: #506e69;
+  border-radius: 50%;
+}
+.sample-call .emotion {
+  background: #ff976e;
+}
+.sample-call .text {
+  background: #95e3c8;
+}
+.sample-note {
+  border-top: 1px solid #37514e;
+  padding-top: 16px;
+  margin-top: 14px;
+  min-height: 107px;
+}
+.sample-note b {
+  font-size: 13px;
+  color: #ffae8b;
+}
+.sample-note p {
+  margin-top: 6px;
+  color: #cde0dc;
   font-size: 13px;
 }
-.intro-body video {
-  margin-top: 38px;
-  width: 100%;
-  border-radius: 20px;
+.isemo-home #workflow {
+  border-top: 1px solid var(--line);
+  padding: 68px 0 88px;
 }
-.intro-process {
+.isemo-home h2 {
+  font-size: clamp(32px, 4vw, 56px);
+  margin: 16px 0 42px;
+}
+.qa-steps {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 5%;
-  margin-top: 62px;
+  margin: 28px 0 46px;
+}
+.qa-steps svg {
+  color: var(--accent);
+}
+.qa-steps h3 {
+  font-size: 19px;
+  font-weight: 650;
+  margin: 15px 0 8px;
+}
+.qa-steps p {
+  color: var(--muted);
+  font-size: 15px;
+}
+.isemo-home video {
+  width: min(860px, 100%);
   margin-bottom: 22px;
 }
-.intro-process article {
-  border-top: 1px solid var(--rim);
-  padding: 24px 0;
-}
-.intro-process h3 {
-  margin: 25px 0 16px;
-}
-.isemo-home footer {
-  border-top: 1px solid var(--rim);
-}
-@media (max-width: 760px) {
-  .isemo-home > header {
-    display: flex;
-    font-size: 13px;
-    padding-block: 22px;
+@media (max-width: 960px) {
+  .call-hero {
+    display: block;
+    padding: 48px 0;
   }
-  .isemo-home nav {
-    display: none;
+  .isemo-home > header,
+  .call-hero,
+  .isemo-home #workflow {
+    width: min(90%, 655px);
   }
-  .intro-logo {
-    font-size: 18px;
-    gap: 7px;
-  }
-  .intro-logo svg {
-    width: 26px;
-  }
-  .door {
-    padding: 8px 14px;
-    gap: 7px;
-  }
-  .intro-hero {
-    min-height: max(665px, 100svh);
-    padding: 100px 15px 26svh;
+  .call-pitch {
+    margin-bottom: 30px;
   }
   .isemo-home h1 {
-    font-size: clamp(28px, 9.4vw, 66px);
-    line-height: 1.25;
-    letter-spacing: -0.025em;
-    margin-block: 21px;
+    font-size: clamp(38px, 8vw, 61px);
+    margin: 16px 0;
   }
-  .intro-copy p:nth-of-type(2) {
-    max-width: 92%;
-    font-size: 15px;
-    line-height: 1.7;
+  .try-call {
+    margin-top: 22px;
   }
-  .intro-label {
-    font-size: 10px;
-    gap: 8px;
-    letter-spacing: 0.12em;
-  }
-  .intro-label:after,
-  .intro-label:before {
-    width: 19px;
-  }
-  .atmosphere {
-    height: 37%;
-    bottom: 4%;
-    left: -25%;
-    right: -25%;
-  }
-  .intro-case,
-  .intro-process {
+  .qa-steps {
     grid-template-columns: 1fr;
-    gap: 0;
+    gap: 30px;
   }
-  .intro-process {
-    margin-top: 30px;
+}
+@media (max-width: 595px) {
+  .isemo-home .how {
+    display: none;
   }
-  .intro-case > div {
-    padding: 10px;
+  .isemo-home > header {
+    gap: 9px;
+    padding: 18px 0;
   }
-  .intro-case > div button {
-    padding: 15px;
+  .talk-logo {
+    font-size: 18px;
+    gap: 4px;
   }
-  .intro-kicker {
-    letter-spacing: 0.1em;
+  .isemo-home .door {
+    font-size: 13px;
+    padding: 8px 12px;
+  }
+  .sample-call {
+    padding: 17px 12px;
+    border-radius: 14px;
+  }
+  .sample-line {
+    grid-template-columns: 40px 1fr 8px;
+    font-size: 13px;
+    padding: 10px 5px;
+  }
+  .sample-options button {
+    font-size: 12px;
+  }
+  .sample-top {
+    font-size: 10px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
   html:has(.isemo-home) {
     scroll-behavior: auto;
-  }
-  .tide g {
-    animation: none;
-  }
-  .intro-bottom button {
-    visibility: hidden;
-  }
-  .isemo-home * {
-    transition: none;
   }
 }

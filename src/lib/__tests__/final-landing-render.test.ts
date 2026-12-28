@@ -16,3 +16,12 @@ describe('Public product landing',()=>{
   assert.doesNotMatch(html,/DEMO-0001|CALL-0001|DataHive - Real Call/)
  })
 })
+
+it('explains the hypothetical extra cue without claiming to have run inference',()=>{
+  const html=renderToStaticMarkup(createElement(MemoryRouter,null,createElement(LandingPage)))
+  assert.match(html,/Chỉ từ khóa/)
+  assert.match(html,/Thêm cảm xúc/)
+  assert.match(html,/00:24/)
+  assert.match(html,/Giả định giọng khách thay đổi/)
+  assert.doesNotMatch(html,/\/api\/study|\/api\/calls/)
+})

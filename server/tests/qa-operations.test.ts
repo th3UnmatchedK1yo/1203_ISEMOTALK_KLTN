@@ -56,22 +56,24 @@ it('does not inflate a short utterance, double count overlap or convert a pause 
   const d = seed([turn(0,9),turn(12,21)], 'pauses')
   expect(d.moments).toHaveLength(0)
   const e = seed([turn(0,12),turn(3,5),turn(14,16)], 'nested')
-  expect(e.moments[0]).toMatchObject({type:'sustained_negative',start:0,end:16,spokenSeconds:14})
+  expect(e.moments).toHaveLength(0)
+  const f=seed([turn(0,12),turn(3,5),turn(14,22)], 'nested20')
+  expect(f.moments[0]).toMatchObject({type:'sustained_negative',start:0,end:22,spokenSeconds:20})
 })
 it('breaks a run after 3s of silence even when the count would otherwise be sufficient', () => {
-  expect(seed([turn(0,1),turn(4.01,5),turn(5,6)]).moments).toHaveLength(0)
-  expect(seed([turn(0,1),turn(4,5),turn(5,6)], 'boundary').moments[0]).toMatchObject({spokenSeconds:3})
+  expect(seed([turn(0,10),turn(13.01,19),turn(19,24)]).moments).toHaveLength(0)
+  expect(seed([turn(0,10),turn(13,18),turn(18,23)], 'boundary').moments[0]).toMatchObject({spokenSeconds:20})
 })
 it.each([[35,31,4],[43,26,3]])('removes all uncertainty points with %i turns', (n, abstain, conflicts) => {
   const c = seed(Array.from({length:n}, (_,i) => turn(i,i+1,'neutral','customer',i<abstain,i<conflicts)))
-  expect(c).toMatchObject({riskScore:0,priority:'low',negativeRatio:0,abstainCount:abstain,conflictCount:conflicts})
+  expect(c).toMatchObject({riskScore:null,priority:'unscored',negativeRatio:0,abstainCount:abstain,conflictCount:conflicts})
   const a = buildAnalytics(db, {})
   expect(a.attentionTotal).toBe(0)
   expect(a.labelQueue[0].pendingLabelCount).toBe(abstain) // do not double-count the conflicts
 })
 it('ranks business and label queues independently and allows a call in both', () => {
   for (let i=0;i<9;i++) seed([turn(0,1,'neutral','unknown',true)],'label-'+i)
-  seed([turn(0,1),turn(1,2),turn(2,3),turn(3,4,'angry','agent',false,true)],'high')
+  seed([turn(0,8),turn(8,16),turn(16,24),turn(24,25,'angry','agent',false,true)],'high')
   const a = buildAnalytics(db,{})
   expect(a.attention.map(c => c.id)).toEqual(['high'])
   expect(a.attention[0].riskScore).toBe(65)
@@ -169,4 +171,30 @@ it('validates follow-up dates, lengths and blank forms',()=>{
   for(const p of [{owner:'a'.repeat(121)},{due:'2026-02-29'},{due:'tomorrow'},{outcome:'x'.repeat(2001)}]){
     expect(ReviewBody.safeParse({...submit,followUp:{...followUp,...p}}).success).toBe(false)
   }
+})
+
+it('keeps the same score across segmentation, overlapping spans and sparse coverage', () => {
+  const whole = seed([turn(0,6), turn(6,10,'neutral')])
+  const split = seed([turn(0,2), turn(2,4), turn(4,6), turn(6,10,'neutral')], 'split')
+  expect(whole.riskScore).toBe(40)
+  expect(split.riskScore).toBe(whole.riskScore)
+  const sparse = seed([turn(0,1),turn(1,100,'neutral','customer',true)], 'sparse')
+  expect(sparse).toMatchObject({customerCoverage:0.01,negativeRatio:1,riskScore:null,priority:'unscored'})
+  const half = seed([turn(0,5),turn(2,4),turn(5,10,'neutral','customer',true),turn(10,30,'neutral','agent')], 'half')
+  expect(half).toMatchObject({customerCoverage:0.5, riskScore:40})
+})
+
+it('recomputes stored v1 priority even when the old model denominator already exists',()=>{
+  const folder = mkdtempSync(join(tmpdir(),'isemo-coverage-'))
+  try{
+    const file=join(folder,'test.db')
+    db.close()
+    db=openDb(file)
+    const ready=seed([turn(0,2),turn(2,4),turn(4,6),turn(6,10,'neutral')])
+    db.exec("UPDATE calls SET risk_score=65,priority='high'; ALTER TABLE calls DROP COLUMN customer_speech_seconds")
+    db.close()
+    db=openDb(file)
+    expect(getCallDetail(db,'QA')).toMatchObject({riskScore:40,priority:'medium',customerCoverage:1,updatedAt:ready.updatedAt,version:ready.version})
+    expect(listCalls(db,{priority:'high'}).total).toBe(0)
+  }finally{if(db.open)db.close();rmSync(folder,{recursive:true,force:true})}
 })

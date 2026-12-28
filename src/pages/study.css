@@ -113,3 +113,43 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+.is-study .study-link {
+  display: inline-flex;
+  color: #92f5df;
+  font-weight: 600;
+}
+.is-study .study-choices,
+.is-study fieldset {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+  min-width: 0;
+}
+.is-study .study-choices button {
+  margin: 0;
+  text-align: left;
+  border: 1px solid transparent;
+  background: #142743;
+  padding: 15px 16px;
+  color: #d8eaff;
+}
+.is-study .study-choices button[aria-pressed='true'] {
+  background: #113639;
+  border-color: #5fdac5;
+  color: #a2f7e5;
+}
+.study-choices strong {
+  font-size: 19px;
+  min-width: 23px;
+}
+.is-study fieldset input {
+  max-width: 100%;
+}
+@media (max-width: 650px) {
+  .is-study .study-choices,
+  .is-study fieldset {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+}

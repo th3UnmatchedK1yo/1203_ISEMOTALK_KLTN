@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { Link, useLocation } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { BarChart3, Menu, PhoneCall, RefreshCw, AudioLines, Timer, Upload, X } from 'lucide-react'
+import { BarChart3, Menu, PhoneCall, RefreshCw, AudioLines, Timer, GitCompare, Upload, X } from 'lucide-react'
 import { manualSystemStatusQueryOptions } from '@/lib/api'
 import { summarizeSystemStatus, type SystemBadgeTone } from '@/lib/contract'
 import { useUploadModal } from '@/components/calls/UploadModalContext'
@@ -16,6 +16,7 @@ const NAV_ITEMS = [
   { path: '/calls', label: 'Hàng đợi QA', icon: PhoneCall },
   { path: '/analytics', label: 'Phân tích & Tin cậy', icon: BarChart3 },
   { path: '/study', label: 'Thử nghiệm QA', icon: Timer },
+  { path: '/compare', label: 'So sánh phương pháp', icon: GitCompare },
 ]
 
 const TONE_DOT: Record<SystemBadgeTone, string> = {
