@@ -1,0 +1,193 @@
+{
+  "uid": "isemo-model",
+  "title": "ISEmoTalk · AI Model Reliability",
+  "schemaVersion": 39,
+  "editable": false,
+  "tags": [
+    "ISEmoTalk"
+  ],
+  "time": {
+    "from": "now-3h",
+    "to": "now"
+  },
+  "refresh": "30s",
+  "panels": [
+    {
+      "id": 1,
+      "title": "Quyết định theo lượt · mô hình thật",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "isemo-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "isemo_auto_accept_ratio",
+          "legendFormat": "Tự nhận"
+        },
+        {
+          "refId": "B",
+          "expr": "isemo_abstain_ratio",
+          "legendFormat": "Chưa kết luận"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 2,
+      "title": "Tín hiệu mô hình · không đo độ chính xác",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "isemo-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "isemo_confidence_mean",
+          "legendFormat": "Độ tin cậy trung bình"
+        },
+        {
+          "refId": "B",
+          "expr": "isemo_conflict_ratio",
+          "legendFormat": "Bất đồng"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 3,
+      "title": "Nhãn tự nhận · lượt thoại",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "isemo-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "isemo_accepted_neutral",
+          "legendFormat": "Bình thường"
+        },
+        {
+          "refId": "B",
+          "expr": "isemo_accepted_angry",
+          "legendFormat": "Tức giận"
+        },
+        {
+          "refId": "C",
+          "expr": "isemo_accepted_happy",
+          "legendFormat": "Vui"
+        },
+        {
+          "refId": "D",
+          "expr": "isemo_accepted_sad",
+          "legendFormat": "Buồn"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 4,
+      "title": "Lượt có quyết định từ mô hình thật",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "isemo-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "isemo_decisions",
+          "legendFormat": "Lượt thoại"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    }
+  ]
+}

@@ -53,9 +53,11 @@ Sao chép scripts/gold-template.csv thành gold.csv. Các trường open, need, 
 Cột evidence dùng giây, gồm điểm đầu và loại điểm cuối. Trong ví dụ hư cấu dưới đây, 4–8 hoặc 12–16 đều chứng minh cùng sự kiện, còn 32–36 là sự kiện thứ hai. Khoảng thuộc hai sự kiện khác nhau không được chồng nhau. Bỏ trống khi chưa có đáp án thời gian.
 
 ~~~csv
-callId,open,need,solution,closing,op,emo,outcome,evidence
-DEMO-0001,pass,pass,pass,pass,compliant,inconclusive,pending,4-8|12-16;32-36
+callId,open,need,solution,closing,op,emo,outcome,evidence,critical_events
+DEMO-0001,pass,pass,pass,pass,compliant,inconclusive,pending,4-8|12-16;32-36,2
 ~~~
+
+Cột tùy chọn `critical_events` liệt kê số thứ tự sự kiện quan trọng đã xác định trước khi xem kết quả. Đánh số từ 1 theo các nhóm cách nhau bằng dấu chấm phẩy. Trong ví dụ trên, giá trị `2` chỉ sự kiện ở giây 32–36. Nếu cả hai đều quan trọng, điền `1;2`. Để trống nếu chưa có tiêu chí. CSV cũ vẫn dùng được.
 
 ~~~bash
 python3 -I scripts/study_summary.py ./trials --schedule plan.csv --gold gold.csv > summary.json
@@ -65,6 +67,9 @@ python3 -I scripts/study_summary.py ./trials --schedule plan.csv --gold gold.csv
 - Mở **So sánh phương pháp** tại `/compare` sau khi đo. Màn C/D dùng hai kết quả gốc của một cuộc, không chạy GPU. Vạch trắng mô phỏng phần đoạn đã phân bổ theo ngân sách. Số lượt đề xuất không phải số sự kiện được tìm đúng. Mục **Báo cáo A/B/C/D** đọc summary.json cục bộ trên trình duyệt.
 - Tỷ lệ tìm được trong ngân sách là số sự kiện chuẩn có ít nhất một mốc đúng trước hoặc tại mức nghe cho phép chia số sự kiện chuẩn của cuộc, rồi lấy trung bình theo cuộc. Mỗi sự kiện chỉ tính một lần. Đây là phân tích sau đo, không cưỡng chế dừng. Tỷ lệ mốc đúng xét mọi lần đánh dấu. Đúng mốc cuối là chỉ số riêng. Báo cáo thời gian đến mốc đúng đầu tiên cùng số lượt tìm được, vì trung vị này chỉ tính các lượt thành công.
 - Đọc chênh lệch D − C cùng tỷ lệ mốc đúng, số ca được và mất, số vi phạm bỏ sót và trung vị chênh lệch thời gian từng cuộc. Khi D chậm hơn hoặc bỏ sót nhiều hơn, giữ nguyên kết quả. Thử nghiệm mô phỏng chỉ xác minh luồng, không chứng minh hiệu quả thực tế.
+- Ở từng mức 5, 10, 15, 30, 60, 120 hoặc 300 giây, báo cáo đếm số sự kiện cả C và D tìm ra, chỉ D tìm ra, chỉ C tìm ra và cả hai bỏ sót. Mẫu số ở đây là số sự kiện, khác với phép tính trung bình theo cuộc. Mỗi nhóm có thêm số sự kiện quan trọng bị bỏ sót khi có đáp án quan trọng. Hai nhóm có cùng tỷ lệ tìm được vẫn có thể bỏ sót hai sự kiện khác nhau.
+- Mức giảm thời gian theo cặp là trung vị của `100 × (1 − thời gian D / thời gian C)` trên tất cả cuộc đủ bốn điều kiện. Số âm nghĩa là D tốn thêm thời gian. Đọc kèm chênh lệch tính bằng giây và tỷ lệ bỏ sót. Tệp được kiểm tra cấu trúc khi mở, người tổ chức vẫn phải bảo quản dữ liệu gốc và đối chiếu lịch.
+- Mục **Chi phí xử lý** đọc báo cáo benchmark riêng trên cùng trang. Xem [hướng dẫn đo worker và giám sát](operations.md).
 
 ## Hạn mức và vận hành
 

@@ -1,12 +1,13 @@
 import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowUpRight, BarChart3, GitCompare, Play, Timer } from 'lucide-react'
+import { ArrowUpRight, BarChart3, Cpu, GitCompare, Play, Timer } from 'lucide-react'
 import { listCalls, requestJson } from '@/lib/api'
 import { PROVENANCE_LABEL_VI } from '@/lib/contract'
 import { clock, type Cue } from '../../shared/workflow'
 import { cuePlans, protocol, withinBudget, type Trial } from '../../shared/study'
 import { StudyReport } from './StudyReport'
+import { ComputeReport } from './ComputeReport'
 import './compare.css'
 
 import { demo } from '@/lib/studyExample'
@@ -247,7 +248,7 @@ function Explorer() {
   )
 }
 export default function ComparePage() {
-  const [report, show] = useState(false)
+  const [view, show] = useState<'compare' | 'review' | 'compute'>('compare')
   return (
     <div className="lab">
       <header>
@@ -263,15 +264,24 @@ export default function ComparePage() {
           đo trên cùng cuộc gọi.
         </p>
         <div className="lab-switch">
-          <button aria-pressed={!report} onClick={() => show(false)}>
+          <button aria-pressed={view === 'compare'} onClick={() => show('compare')}>
             <GitCompare size={17} /> So sánh C/D
           </button>
-          <button aria-pressed={report} onClick={() => show(true)}>
+          <button aria-pressed={view === 'review'} onClick={() => show('review')}>
             <BarChart3 size={17} /> Báo cáo A/B/C/D
+          </button>
+          <button aria-pressed={view === 'compute'} onClick={() => show('compute')}>
+            <Cpu size={17} /> Chi phí xử lý
           </button>
         </div>
       </header>
-      {report ? <StudyReport /> : <Explorer />}
+      {view === 'compare' && <Explorer />}
+      <div hidden={view !== 'review'}>
+        <StudyReport />
+      </div>
+      <div hidden={view !== 'compute'}>
+        <ComputeReport />
+      </div>
     </div>
   )
 }

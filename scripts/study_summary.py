@@ -103,12 +103,28 @@ def read_gold(path):
     refs = {}
     if path:
         with path.open(encoding="utf-8-sig", newline="") as f:
-            for r in csv.DictReader(f):
+            reader = csv.DictReader(f)
+            columns = reader.fieldnames or []
+            check(
+                len(columns) == len(set(columns)) and {"callId", *FIELDS} <= set(columns),
+                "Missing or duplicate reference columns",
+            )
+            for r in reader:
+                check(re.fullmatch(r"[\w-]{1,80}", r["callId"] or "", re.ASCII), "Invalid call code in gold")
                 check(r["callId"] not in refs, "Duplicate reference")
                 check(all(r[k] in allowed for k, allowed in FIELDS.items()), "Invalid reference")
                 check(None not in r, "Too many CSV columns")
                 r["windows"] = intervals(r.get("evidence") or "")
+                # One-based event numbers; alternatives in the same group share a number.
+                critical = (r.get("critical_events") or "").strip()
+                indices = [int(i) - 1 for i in critical.split(";")] if critical else []
+                check(
+                    len(indices) == len(set(indices)) and all(0 <= i < len(r["windows"]) for i in indices),
+                    "Invalid critical event numbers for " + r["callId"],
+                )
+                r["critical"] = set(indices)
                 refs[r["callId"]] = r
+        check(refs, "Empty reference file")
     return refs
 
 
@@ -117,7 +133,7 @@ def mid(values):
     return round(statistics.median(xs), 3) if xs else None
 
 
-def measure(row, windows):
+def measure(row, windows, critical=frozenset()):
     def event(at):
         return next((i for i, spans in enumerate(windows) if any(lo <= at < hi for lo, hi in spans)), None)
 
@@ -130,20 +146,26 @@ def measure(row, windows):
         target = event(mark["at"])
         if target is not None:
             hits.setdefault(target, mark)
+    found = {str(b): {k for k, m in hits.items() if m["heard"] <= b} for b in BUDGETS}
     return dict(
+        event_count=len(windows),
+        critical=critical,
+        found=found,
         final_hit=event(row["evidenceAt"]) is not None,
         marker_precision=sum(event(m["at"]) is not None for m in row["markers"]) / len(row["markers"]),
         first_correct=next((m["elapsed"] for m in hits.values()), None),
-        recall={str(b): sum(m["heard"] <= b for m in hits.values()) / len(windows) for b in BUDGETS},
+        recall={b: len(events) / len(windows) for b, events in found.items()},
     )
 
 
-def evidence_stats(trials, refs):
-    scored = [
-        measure(r, refs[r["callId"]]["windows"]) for r in trials if refs.get(r["callId"], {}).get("windows")
-    ]
+def evidence_stats(scored):
     first = [x["first_correct"] for x in scored if x["first_correct"] is not None]
+    critical_n = sum(len(x["critical"]) for x in scored)
     return dict(
+        missed_critical_at_heard_seconds={
+            str(b): sum(len(x["critical"] - x["found"][str(b)]) for x in scored) if critical_n else None
+            for b in BUDGETS
+        },
         evidence_n=len(scored),
         any_hit_n=len(first),
         final_hit_rate=round(statistics.mean(x["final_hit"] for x in scored), 4) if scored else None,
@@ -164,6 +186,17 @@ def verify_schedule(rows, path):
         len(plan) == len(set(plan)) and sorted(plan) == sorted(observed),
         "Missing, duplicated or unassigned trials. Compare files with the schedule.",
     )
+    if rows and rows[0].get("schema") == V2:
+        assignments = defaultdict(list)
+        for call, rater, arm in plan:
+            assignments[call].append((rater, arm))
+        check(
+            all(
+                sorted(a for _, a in group) == list("ABCD") and len({r for r, _ in group}) == 4
+                for group in assignments.values()
+            ),
+            "Each scheduled call needs four distinct A/B/C/D trials",
+        )
 
 
 def summarize(rows, refs):
@@ -196,6 +229,18 @@ def summarize(rows, refs):
                 check(all(len(group) == 1 for group in arms.values()), "Assign one reviewer per arm per call")
             if len(arms) == len(arms_order):
                 complete.append(arms)
+        # Score a matched call once, retaining event IDs for paired comparisons at each budget.
+        observations = []
+        if schema == V2:
+            for group in complete:
+                ref = refs.get(group["A"][0]["callId"], {})
+                if ref.get("windows"):
+                    observations.append(
+                        {
+                            k: measure(group[k][0], ref["windows"], ref.get("critical", set()))
+                            for k in arms_order
+                        }
+                    )
         stats = {}
         for arm in arms_order:
             assigned = [x for x in xs if x["arm"] == arm]
@@ -221,7 +266,7 @@ def summarize(rows, refs):
                 missed_violation_rate=round(false_negative / len(positive), 4) if positive else None,
             )
             if schema == V2:
-                stats[arm].update(evidence_stats(comparable, refs))
+                stats[arm].update(evidence_stats([o[arm] for o in observations]))
 
         def delta(arm):
             return mid(
@@ -242,12 +287,22 @@ def summarize(rows, refs):
         if schema == V2:
             differences = [g["D"][0]["seconds"] - g["C"][0]["seconds"] for g in complete]
             # Retain a paired effect and its denominator. No comparison on successful trials alone.
-            pairs = [
-                (measure(g["C"][0], windows), measure(g["D"][0], windows))
-                for g in complete
-                if (windows := refs.get(g["C"][0]["callId"], {}).get("windows"))
-            ]
+            pairs = [(o["C"], o["D"]) for o in observations]
             result[cohort].update(
+                median_paired_time_reduction_pct=mid(
+                    100 * (1 - g["D"][0]["seconds"] / g["C"][0]["seconds"]) for g in complete
+                ),
+                reference_events=sum(c["event_count"] for c, _ in pairs),
+                critical_events=sum(len(c["critical"]) for c, _ in pairs),
+                paired_events_at_heard_seconds={
+                    b: dict(
+                        gained=sum(len(d["found"][b] - c["found"][b]) for c, d in pairs),
+                        lost=sum(len(c["found"][b] - d["found"][b]) for c, d in pairs),
+                        both=sum(len(c["found"][b] & d["found"][b]) for c, d in pairs),
+                        neither=sum(c["event_count"] - len(c["found"][b] | d["found"][b]) for c, d in pairs),
+                    )
+                    for b in map(str, BUDGETS)
+                },
                 median_paired_seconds_D_minus_C=mid(differences),
                 evidence_pairs=len(pairs),
                 gained_final_hits=sum(not c["final_hit"] and d["final_hit"] for c, d in pairs),

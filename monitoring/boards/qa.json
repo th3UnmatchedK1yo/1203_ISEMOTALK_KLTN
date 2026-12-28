@@ -1,0 +1,183 @@
+{
+  "uid": "isemo-qa",
+  "title": "ISEmoTalk · QA Operations",
+  "schemaVersion": 39,
+  "editable": false,
+  "tags": [
+    "ISEmoTalk"
+  ],
+  "time": {
+    "from": "now-3h",
+    "to": "now"
+  },
+  "refresh": "30s",
+  "panels": [
+    {
+      "id": 1,
+      "title": "Cuộc có kết quả từ mô hình thật",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "isemo-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "isemo_real_ready",
+          "legendFormat": "Tổng"
+        },
+        {
+          "refId": "B",
+          "expr": "isemo_reviewed",
+          "legendFormat": "Đã duyệt"
+        },
+        {
+          "refId": "C",
+          "expr": "isemo_backlog",
+          "legendFormat": "Chưa hoàn tất"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 2,
+      "title": "Tỷ lệ khác nhãn QA · các lượt tự nhận, lời thoại giữ nguyên",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "isemo-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "isemo_correction_ratio",
+          "legendFormat": "Đã sửa / đã duyệt nhãn"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 3,
+      "title": "Lượt tự nhận đã đối chiếu · lời thoại giữ nguyên",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "isemo-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "isemo_labels_checked",
+          "legendFormat": "Đã xác nhận hoặc sửa"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 4,
+      "title": "Hàng đợi xử lý · mọi nguồn",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "isemo-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "isemo_jobs_queued",
+          "legendFormat": "Đang chờ"
+        },
+        {
+          "refId": "B",
+          "expr": "isemo_jobs_processing",
+          "legendFormat": "Đang chạy"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    }
+  ]
+}

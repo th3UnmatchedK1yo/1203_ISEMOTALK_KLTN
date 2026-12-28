@@ -1,0 +1,284 @@
+{
+  "uid": "isemo-inference",
+  "title": "ISEmoTalk · GPU & Inference",
+  "schemaVersion": 39,
+  "editable": false,
+  "tags": [
+    "ISEmoTalk"
+  ],
+  "time": {
+    "from": "now-3h",
+    "to": "now"
+  },
+  "refresh": "30s",
+  "panels": [
+    {
+      "id": 1,
+      "title": "GPU dùng chung · tùy chọn",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "isemo-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "isemo_gpu_busy_ratio",
+          "legendFormat": "Bận"
+        },
+        {
+          "refId": "B",
+          "expr": "isemo_gpu_up",
+          "legendFormat": "Đọc GPU thành công"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 2,
+      "title": "VRAM toàn GPU · không quy về riêng ứng dụng",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "isemo-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "isemo_gpu_used_bytes",
+          "legendFormat": "Đã dùng"
+        },
+        {
+          "refId": "B",
+          "expr": "isemo_gpu_total_bytes",
+          "legendFormat": "Tổng"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 3,
+      "title": "Trung vị thời gian mỗi bước · cuộc có đủ số đo",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "isemo-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "isemo_validate_median_seconds",
+          "legendFormat": "Chuẩn bị"
+        },
+        {
+          "refId": "B",
+          "expr": "isemo_transcribe_median_seconds",
+          "legendFormat": "ASR"
+        },
+        {
+          "refId": "C",
+          "expr": "isemo_diarize_median_seconds",
+          "legendFormat": "Tách người nói"
+        },
+        {
+          "refId": "D",
+          "expr": "isemo_emotion_median_seconds",
+          "legendFormat": "SER"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 4,
+      "title": "RTF tổng các bước đo được · không tính hàng đợi",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "isemo-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "isemo_stage_rtf",
+          "legendFormat": "Giây xử lý / giây audio"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 5,
+      "title": "Tối đa 200 cuộc tải lên gần nhất · mô hình thật",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "isemo-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "isemo_sample_calls",
+          "legendFormat": "Đã xử lý"
+        },
+        {
+          "refId": "B",
+          "expr": "isemo_timed_calls",
+          "legendFormat": "Đủ số đo"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 6,
+      "title": "Tác vụ hiện có · mọi nguồn",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "isemo-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "isemo_jobs_queued",
+          "legendFormat": "Chờ"
+        },
+        {
+          "refId": "B",
+          "expr": "isemo_jobs_processing",
+          "legendFormat": "Đang xử lý"
+        },
+        {
+          "refId": "C",
+          "expr": "isemo_jobs_failed",
+          "legendFormat": "Lỗi"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    }
+  ]
+}

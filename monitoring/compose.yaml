@@ -1,0 +1,51 @@
+name: isemotalk-observability
+services:
+  snapshot:
+    image: python:3.12-slim
+    user: "${LOCAL_UID:?set LOCAL_UID}:${LOCAL_GID:?set LOCAL_GID}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    command: ["python", "-I", "/serve.py"]
+    volumes:
+      - ./serve.py:/serve.py:ro
+      - type: bind
+        source: ./snapshot
+        target: /snapshot
+        read_only: true
+        bind:
+          create_host_path: false
+    networks: [metrics]
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+      - --storage.tsdb.retention.size=256MB
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - samples:/prometheus
+    networks: [metrics]
+  grafana:
+    image: grafana/grafana:13.4.1
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: "${ISEMO_GRAFANA_PASSWORD:?set a private Grafana password}"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+    volumes:
+      - ./provisioning:/etc/grafana/provisioning:ro
+      - ./boards:/etc/isemo-boards:ro
+      - dashboard:/var/lib/grafana
+    ports: ["127.0.0.1:13001:3000"]
+    networks: [metrics, local]
+networks:
+  metrics:
+    internal: true
+  local: {}
+volumes:
+  samples: {}
+  dashboard: {}

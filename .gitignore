@@ -64,3 +64,6 @@ qa-local.ts
 /plan.csv
 /gold.csv
 /summary.json
+benchmark.json
+measurements.csv
+/monitoring/snapshot/

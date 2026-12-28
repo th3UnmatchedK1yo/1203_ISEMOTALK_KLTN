@@ -2,7 +2,7 @@
 
 Công cụ thẩm định cuộc gọi tiếng Việt. Chuyên viên QA nghe lại đoạn ghi âm, xác nhận vai người nói, ghi dẫn chứng cho từng nhận xét và theo dõi cam kết với khách hàng. Hàng đợi gán nhãn cảm xúc có trạng thái riêng.
 
-**[Hướng dẫn Studio, quy tắc và thử nghiệm A/B/C/D](docs/studio.md)** · [Thay đổi](CHANGELOG.md) · [Kiểm tra dữ liệu](data_pipeline/README.md)
+**[Hướng dẫn Studio, quy tắc và thử nghiệm A/B/C/D](docs/studio.md)** · [Đo chi phí xử lý và giám sát](docs/operations.md) · [Thay đổi](CHANGELOG.md) · [Kiểm tra dữ liệu](data_pipeline/README.md)
 
 ## Chạy thử cục bộ
 
@@ -34,7 +34,8 @@ source inference/.venv/bin/activate
 python -m pip install -r inference/requirements-test.txt
 python -m pip install 'torch==2.16.0+cpu' --index-url https://download.pytorch.org/whl/cpu
 npm run check
-ruff check inference data_pipeline scripts
+ruff check inference data_pipeline scripts monitoring
+python -m unittest discover -s scripts -p 'test_*.py'
 python -m pytest -q data_pipeline
 npm run test:inference
 python scripts/smoke-local.py

@@ -271,7 +271,7 @@
   font-size: 13px;
 }
 .lab-bar {
-  grid-template-columns: 215px minmax(0, 1fr) 64px;
+  grid-template-columns: 246px minmax(0, 1fr) 64px;
 }
 .lab-bar > div,
 .lab-bar i {
@@ -343,5 +343,104 @@
   }
   .lab a {
     font-size: 13px;
+  }
+}
+.lab .event-split,
+.lab .event-keys {
+  --both: #92baff;
+  --only-d: #6ce2ca;
+  --only-c: #f6c889;
+  --miss: #6e829e;
+  display: flex;
+}
+.event-split {
+  height: 14px;
+  overflow: hidden;
+  border-radius: 5px;
+  margin: 20px 0 12px;
+}
+.event-keys {
+  gap: 10px 22px;
+  flex-wrap: wrap;
+  color: #c9d5e7;
+  font-size: 13px;
+  margin-bottom: 12px;
+}
+.event-keys span::before {
+  content: '';
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 7px;
+  border-radius: 2px;
+}
+.event-split i:first-child,
+.event-keys span:first-child::before {
+  background: var(--both);
+}
+.event-split i:nth-child(2),
+.event-keys span:nth-child(2)::before {
+  background: var(--only-d);
+}
+.event-split i:nth-child(3),
+.event-keys span:nth-child(3)::before {
+  background: var(--only-c);
+}
+.event-split i:last-child,
+.event-keys span:last-child::before {
+  background: var(--miss);
+}
+.lab .compute-bar {
+  grid-template-columns: minmax(220px, 30%) minmax(0, 1fr) 114px;
+  margin: 18px 0;
+}
+.lab-bar .shared {
+  background: var(--sercue);
+}
+.lab-bar .asr {
+  background: var(--textcue);
+}
+.lab-price {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  align-items: center;
+  font-size: 14px;
+  margin-top: 20px;
+}
+.lab-price input {
+  background: #071326;
+  border: 1px solid #344c6d;
+  color: #e6f2ff;
+  border-radius: 8px;
+  max-width: 100%;
+  padding: 6px 12px;
+}
+.lab-upload:focus-within {
+  outline: 2px solid var(--sercue);
+  outline-offset: 3px;
+}
+@media (max-width: 980px) {
+  .lab .compute-bar {
+    grid-template-columns: 1fr auto;
+  }
+}
+
+@media (max-width: 525px) {
+  .lab h1 {
+    text-wrap: balance;
+  }
+  .lab-switch {
+    display: grid;
+    align-items: stretch;
+    grid-template-columns: 1fr 1.2fr 1fr;
+    gap: 2px;
+    font-size: 12px;
+  }
+  .lab-switch button {
+    flex-direction: column;
+    gap: 5px;
+    padding: 8px 0;
+    text-wrap: balance;
   }
 }

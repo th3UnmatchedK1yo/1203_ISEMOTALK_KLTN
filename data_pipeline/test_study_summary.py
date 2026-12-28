@@ -67,6 +67,50 @@ class EvidenceStudyTests(unittest.TestCase):
         out = self.compare(self.rows[:-1], self.gold)["mock"]
         self.assertIsNone(out["median_paired_seconds_D_minus_C"])
         self.assertEqual(out["matched_calls"], 0)
+        self.assertIsNone(out["median_paired_time_reduction_pct"])
+        self.assertIsNone(out["arms"]["D"]["missed_critical_at_heard_seconds"]["30"])
+
+    def test_same_recall_can_hide_a_lost_critical_event(self):
+        self.gold["K1"]["critical"] = {0}
+        self.rows[2].update(evidenceAt=30, markers=[dict(at=30, elapsed=7, heard=4)])
+        self.rows[3].update(
+            evidenceAt=46,
+            seconds=55,
+            markers=[
+                dict(at=45, elapsed=7, heard=6),
+                dict(at=46, elapsed=9, heard=8),
+            ],
+        )
+        out = self.compare(self.rows, self.gold)["mock"]
+        self.assertEqual(out["reference_events"], 2)
+        self.assertEqual(out["critical_events"], 1)
+        self.assertEqual(out["recall_delta_D_minus_C"]["10"], 0)
+        self.assertEqual(
+            out["paired_events_at_heard_seconds"]["10"], dict(gained=1, lost=1, both=0, neither=0)
+        )
+        self.assertEqual(out["paired_events_at_heard_seconds"]["5"]["gained"], 0)
+        self.assertEqual(out["arms"]["D"]["missed_critical_at_heard_seconds"]["10"], 1)
+        self.assertEqual(out["arms"]["C"]["missed_critical_at_heard_seconds"]["10"], 0)
+        self.assertEqual(out["median_paired_time_reduction_pct"], -10)
+
+    def test_critical_event_numbers_reference_groups_not_alternatives(self):
+        import csv
+        import tempfile
+        from pathlib import Path
+        from scripts.study_summary import read_gold
+
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root, "gold.csv")
+            for value in ("0", "1;1", "3", "other", "1;2", ""):
+                with path.open("w", newline="", encoding="utf-8") as f:
+                    writer = csv.writer(f)
+                    writer.writerow(["callId", *FIELDS, "evidence", "critical_events"])
+                    writer.writerow(["K1", *self.rows[0]["answers"].values(), "3-5|12-15;20-22", value])
+                if value in ("1;2", ""):
+                    self.assertEqual(read_gold(path)["K1"]["critical"], {0, 1} if value else set())
+                else:
+                    with self.assertRaises(ValueError):
+                        read_gold(path)
 
     def test_invalid_experiments(self):
         for change in [
@@ -118,6 +162,8 @@ class RotationTests(unittest.TestCase):
             f = Path(tmp) / "plan.csv"
             f.write_text("rater,order,callId,arm\nRM,1,CA,A\n", encoding="utf-8")
             verify_schedule([dict(rater="RM", callId="CA", arm="A")], f)
+            with self.assertRaisesRegex(ValueError, "four distinct"):
+                verify_schedule([dict(schema="isemotalk.trial.v2", rater="RM", callId="CA", arm="A")], f)
             for bad in [[], [dict(rater="RM", callId="CA", arm="B")]]:
                 with self.assertRaises(ValueError):
                     verify_schedule(bad, f)
