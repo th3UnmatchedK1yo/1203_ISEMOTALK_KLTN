@@ -7,7 +7,6 @@ import os
 from pathlib import Path
 import platform
 import re
-import shutil
 import signal
 import socket
 import sqlite3
