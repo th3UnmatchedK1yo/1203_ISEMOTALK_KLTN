@@ -2,7 +2,7 @@
 
 Công cụ thẩm định cuộc gọi tiếng Việt. Chuyên viên QA nghe lại đoạn ghi âm, xác nhận vai người nói, ghi dẫn chứng cho từng nhận xét và theo dõi cam kết với khách hàng. Hàng đợi gán nhãn cảm xúc có trạng thái riêng.
 
-**[Hướng dẫn Studio, quy tắc và thử nghiệm A/B/C](docs/studio.md)** · [Thay đổi](CHANGELOG.md) · [Kiểm tra dữ liệu](data_pipeline/README.md)
+**[Hướng dẫn Studio, quy tắc và thử nghiệm A/B/C/D](docs/studio.md)** · [Thay đổi](CHANGELOG.md) · [Kiểm tra dữ liệu](data_pipeline/README.md)
 
 ## Chạy thử cục bộ
 

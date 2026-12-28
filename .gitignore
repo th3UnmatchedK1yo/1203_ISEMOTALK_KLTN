@@ -58,3 +58,9 @@ outputs/
 .pytest_cache/
 .ruff_cache/
 qa-local.ts
+
+# Local QA study inputs and aggregates
+/calls.txt
+/plan.csv
+/gold.csv
+/summary.json

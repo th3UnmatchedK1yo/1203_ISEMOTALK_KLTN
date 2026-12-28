@@ -5,11 +5,137 @@ from scripts.study_summary import FIELDS, validate
 
 class StudySummaryTests(unittest.TestCase):
     def test_audio_only_requires_recorded_playback(self):
-        trial = dict(schema='isemotalk.trial.v1', callId='demo', rater='R01',
-                     provenance='mock', seconds=10, duration=8, firstMarkerSeconds=1,
-                     evidenceAt=0, answers={k: sorted(v)[0] for k, v in FIELDS.items()})
-        with self.assertRaisesRegex(ValueError, 'requires playback'):
-            validate(dict(trial, arm='A', heardSeconds=0))
-        validate(dict(trial, arm='A', heardSeconds=1))
-        for arm in ('B', 'C'):
+        trial = dict(
+            schema="isemotalk.trial.v1",
+            callId="demo",
+            rater="R01",
+            provenance="mock",
+            seconds=10,
+            duration=8,
+            firstMarkerSeconds=1,
+            evidenceAt=0,
+            answers={k: sorted(v)[0] for k, v in FIELDS.items()},
+        )
+        with self.assertRaisesRegex(ValueError, "requires playback"):
+            validate(dict(trial, arm="A", heardSeconds=0))
+        validate(dict(trial, arm="A", heardSeconds=1))
+        for arm in ("B", "C"):
             validate(dict(trial, arm=arm, heardSeconds=0))
+
+
+class EvidenceStudyTests(unittest.TestCase):
+    def setUp(self):
+        from scripts.study_summary import intervals, summarize, V2
+
+        self.compare = summarize
+        answers = {k: sorted(v)[0] for k, v in FIELDS.items()}
+        self.gold = {"K1": dict(answers, windows=intervals("30-34|15-16;45-48"))}
+        self.rows = [
+            dict(
+                schema=V2,
+                arm=arm,
+                callId="K1",
+                rater="R" + arm,
+                snapshot="a" * 64,
+                provenance="mock",
+                seconds=50,
+                duration=60,
+                heardSeconds=25,
+                firstMarkerSeconds=7,
+                evidenceAt=5,
+                answers=answers,
+                markers=[dict(at=5, elapsed=7, heard=4)],
+            )
+            for arm in "ABCD"
+        ]
+
+    def test_wrong_marker_with_correct_answers_and_alternatives(self):
+        d = self.rows[-1]
+        d["markers"].extend([dict(at=15, elapsed=10, heard=6), dict(at=32, elapsed=18, heard=12)])
+        d.update(evidenceAt=32, seconds=40)
+        out = self.compare(self.rows, self.gold)["mock"]
+        self.assertEqual(out["arms"]["C"]["final_hit_rate"], 0)
+        self.assertEqual(out["arms"]["D"]["final_hit_rate"], 1)
+        self.assertEqual(out["arms"]["D"]["median_first_correct_seconds"], 10)
+        self.assertEqual(out["recall_delta_D_minus_C"]["5"], 0)
+        self.assertEqual(out["recall_delta_D_minus_C"]["15"], 0.5)
+        self.assertEqual(out["gained_final_hits"], 1)
+        self.assertEqual(out["median_paired_seconds_D_minus_C"], -10)
+
+    def test_missing_refs_and_incomplete_calls_are_not_zeroes(self):
+        self.assertIsNone(self.compare(self.rows, {})["mock"]["arms"]["D"]["final_hit_rate"])
+        out = self.compare(self.rows[:-1], self.gold)["mock"]
+        self.assertIsNone(out["median_paired_seconds_D_minus_C"])
+        self.assertEqual(out["matched_calls"], 0)
+
+    def test_invalid_experiments(self):
+        for change in [
+            dict(schema="isemotalk.trial.v1"),
+            dict(snapshot="b" * 64),
+            dict(rater="RA"),
+            dict(arm="A"),
+            dict(evidenceAt=12),
+            dict(heardSeconds=1),
+            dict(provenance="real"),
+        ]:
+            with self.assertRaises(ValueError):
+                self.compare(self.rows[:3] + [dict(self.rows[3], **change)], self.gold)
+
+    def test_invalid_gold(self):
+        from scripts.study_summary import intervals
+
+        for text in ("5-3", "2-5;4-6", "nan-7", "5-inf"):
+            with self.assertRaises(ValueError):
+                intervals(text)
+        self.gold["K1"]["windows"] = intervals("59-63")
+        with self.assertRaises(ValueError):
+            self.compare(self.rows, self.gold)
+
+
+class RotationTests(unittest.TestCase):
+    def test_every_recording_is_heard_once_per_arm_by_different_people(self):
+        from scripts.study_schedule import schedule
+        from collections import Counter
+
+        calls = [f"C{i}" for i in range(12)]
+        raters = [f"R{i}" for i in range(6)]
+        records = list(schedule(calls, raters, 8))
+        self.assertEqual(records, list(schedule(calls, raters, 8)))
+        self.assertEqual(len(records), 48)
+        self.assertEqual(len({(r, c) for r, _, c, _ in records}), 48)
+        self.assertEqual(set(Counter((r, a) for r, _, _, a in records).values()), {2})
+        for call in calls:
+            self.assertEqual({a for _, _, c, a in records if c == call}, set("ABCD"))
+        with self.assertRaises(ValueError):
+            list(schedule(calls, raters[:3], 8))
+
+    def test_assignment_file_checks_missing_and_wrong_trials(self):
+        import tempfile
+        from pathlib import Path
+        from scripts.study_summary import verify_schedule
+
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / "plan.csv"
+            f.write_text("rater,order,callId,arm\nRM,1,CA,A\n", encoding="utf-8")
+            verify_schedule([dict(rater="RM", callId="CA", arm="A")], f)
+            for bad in [[], [dict(rater="RM", callId="CA", arm="B")]]:
+                with self.assertRaises(ValueError):
+                    verify_schedule(bad, f)
+
+    def test_legacy_and_current_trials_stay_separate(self):
+        from scripts.study_summary import summarize, V1
+
+        trial = dict(
+            schema=V1,
+            callId="demo",
+            provenance="mock",
+            seconds=10,
+            duration=8,
+            firstMarkerSeconds=1,
+            heardSeconds=2,
+            evidenceAt=1,
+            answers={k: sorted(v)[0] for k, v in FIELDS.items()},
+        )
+        report = summarize([dict(trial, arm=k, rater="R" + k) for k in "ABC"], {})["mock"]
+        self.assertEqual(report["matched_calls"], 1)
+        self.assertNotIn("D", report["arms"])

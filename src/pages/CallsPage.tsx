@@ -59,6 +59,10 @@ function ProcessingCell({ call }: { call: CallListItem }) {
         <div className="studio-num text-xs text-slate-400">{Math.round(progress)}%</div>
       </>}
     </> : call.status === 'failed' ? <div title={call.error ?? undefined} className="max-w-[190px] break-words text-xs text-rose-300">{call.error?.includes('Không kết nối được dịch vụ suy luận') ? 'Dịch vụ AI tạm thời chưa khả dụng. Ghi âm đã được lưu; thử lại khi hệ thống sẵn sàng.' : call.error || 'Chưa có chi tiết lỗi'}</div> : <div className="studio-num text-xs text-slate-200"><span className="font-medium">{formatRiskScore(call.riskScore)}</span> · {PRIORITY_LABEL_VI[call.priority]}</div>}
+    {call.status === 'ready' && call.customerCoverage != null &&
+      <div className="text-xs text-slate-400" title="Tỷ lệ thời lượng lời khách có nhãn dùng được. Dưới 50% tạm ngừng xếp điểm.">
+        Phủ nhãn KH {Math.floor(call.customerCoverage * 100)}%
+      </div>}
   </div>
 }
 

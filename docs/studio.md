@@ -11,28 +11,60 @@
 
 ## Quy tắc đang dùng
 
-Điểm để xếp thứ tự nghe nằm trong khoảng 0–85. Tỷ lệ giây tiêu cực của khách đóng góp tối đa 40 khi đạt 50% thời lượng có nhãn dùng được, chuyển xấu góp 10 mỗi lần với tối đa 20, chuỗi tiêu cực kéo dài góp 25. Ngưỡng trung bình 25 và cao 50 là quy ước. Không dùng điểm này như xác suất vi phạm. ABSTAIN và bất đồng giữa hai nhánh không được cộng điểm.
+Điểm 0–85 chỉ xếp ưu tiên nghe. Tỷ lệ tiêu cực của khách góp tối đa 40 điểm khi đạt 50% thời lượng có nhãn dùng được. Mỗi lần cảm xúc chuyển xấu góp 10 điểm, tối đa 20. Chuỗi tiêu cực kéo dài góp 25. Ngưỡng trung bình 25 và cao 50 là quy ước. Các trọng số và ngưỡng thử nghiệm cần được kiểm tra trên dữ liệu độc lập. Điểm này không phải xác suất vi phạm.
 
-Các đoạn nói chồng nhau được hợp lại. Chuỗi tiêu cực đòi ít nhất ba lượt liên tiếp hoặc 20 giây lời nói tiêu cực, cắt chuỗi khi khoảng nghỉ vượt ba giây. Chưa có khách hoặc thiếu nhãn khả dụng hiển thị N/A. Tỷ lệ trong chi tiết dùng giây, tổng hợp nhãn trên trang Phân tích dùng lượt. Trạng thái chưa đủ căn cứ của QA được lưu riêng.
+- Gộp các khoảng chồng nhau. Một chuỗi cần ít nhất 20 giây lời khách tiêu cực, đứt khi cách nhau trên ba giây hoặc gặp lượt khách không có nhãn tiêu cực hợp lệ. Số lượt riêng lẻ không còn làm tăng điểm chuỗi. Thay đổi nhãn hoặc phân vai vẫn có thể đổi điểm.
+- Độ phủ là thời lượng có nhãn dùng được chia tổng thời lượng đã gán vai khách. Tạm ngừng xếp điểm nếu thiếu vai khách hoặc độ phủ dưới 50%. Tỷ lệ tiêu cực vẫn mô tả riêng phần có nhãn. ABSTAIN không được tự xem là bình thường. Trong Phân tích, thống kê số lượt và thời lượng có mẫu số khác nhau.
+- Khi nâng cấp, bản ghi sẵn sàng chưa có cột thời lượng mới sẽ được tính lại một lần trong giao dịch SQLite, giữ nguyên thời điểm sửa, phiên bản và phiếu QA. Sao lưu trước khi nâng cấp. Không trộn hai phiên bản tính điểm khi làm thí nghiệm.
 
-## Đo thử trên web
+## Thử nghiệm QA trên web
 
-Mục **Thử nghiệm QA** so sánh cùng nhiệm vụ bảy lựa chọn và một mốc dẫn chứng. A chỉ phát bản ghi. B thêm transcript gốc và vai. C thêm các gợi ý nghe theo quy tắc từ khóa và diễn biến cảm xúc trên dữ liệu gốc. Không dùng cờ, lời đã sửa hay nhận xét của người thẩm định trước. So sánh C với B đo tác dụng chung của gói gợi ý. Không thể suy ra đóng góp riêng của mô hình cảm xúc.
+Mục tiêu là kiểm tra giá trị bổ sung của gợi ý cảm xúc cho người duyệt. Đây là bốn cách trình bày cùng một lần xử lý. Muốn so chi phí chạy ASR với toàn bộ mô hình cần đo riêng worker trên phần cứng thật.
 
-1. Chuẩn bị các cuộc có ghi âm được phép dùng, cùng phiên bản và cùng nguồn. Định nghĩa đáp án độc lập trước khi xem kết quả thử. Dùng mã người duyệt ẩn danh.
-2. Phân công trước theo vòng. Ví dụ với ba người, cuộc đầu dùng A/B/C, cuộc sau dùng B/C/A, tiếp theo dùng C/A/B. Đổi thứ tự cuộc theo người để giảm ảnh hưởng luyện tập. Mỗi người chỉ làm một lần trên mỗi cuộc. Hệ thống chưa tự phân nhóm hoặc khóa quyền xem ở màn khác.
-3. Nhập mã người duyệt, mã cuộc gọi và điều kiện đã phân. Chuẩn bị sẵn âm thanh rồi bấm bắt đầu. Thời gian tính đến khi nộp, bao gồm lúc tạm dừng, chuyển tab và chờ phát. Số giây đã phát lấy hợp các khoảng đã phát của trình duyệt, không đo sự chú ý. Ghi nhận mốc đầu tiên, cho phép đổi mốc dẫn cuối. Không mở Studio hoặc các đáp án trong lúc đo.
-4. Mỗi lượt tải một trial-*.json. Giữ các tệp của một đợt trong một thư mục. Không có transcript, audio hay tên người dùng trong tệp. File vẫn chứa mã cuộc gọi và mã người duyệt.
-5. Chạy bằng Python tiêu chuẩn từ thư mục gốc của repo. Dùng scripts/gold-template.csv để lập gold.csv nếu có đáp án độc lập.
+| Nhóm | Thông tin cung cấp |
+| --- | --- |
+| A | Ghi âm |
+| B | A cùng lời thoại và vai gốc |
+| C | B cùng gợi ý từ khóa và cam kết |
+| D | C cùng gợi ý chuyển xấu và tiêu cực kéo dài |
+
+D − C đo tác động tăng thêm của gợi ý cảm xúc. D − A gộp nhiều thay đổi. A và B không có đoạn tự động. C và D có cùng cách sắp theo thời gian, đệm một giây hai bên và gộp khoảng giao nhau. Khi trùng lượt, ưu tiên lý do từ khóa. Không dùng nhãn, lời sửa, cờ hay nhận xét của QA. API yêu cầu v=2 để tránh hiểu nhầm C cũ. Tệp v1 đọc bằng CLI riêng trong thư mục khác, C lúc đó bao gồm cả cảm xúc.
+
+### Chuẩn bị
+
+1. Chọn bản ghi được phép xử lý. Giữ nguyên tệp, phiên bản ứng dụng và cấu hình mô hình trong đợt đo. Dùng cả cuộc bình thường, ca chỉ có tín hiệu văn bản, ca không có từ khóa và ca khó phân vai. Tách dữ liệu đóng vai khỏi dữ liệu nghiệp vụ bằng các thư mục thử nghiệm riêng. Nguồn real chỉ xác nhận đường chạy mô hình thật.
+2. Trước khi xem gợi ý, hai người độc lập xác định bảy đáp án và các khoảng bằng chứng cho cùng nhiệm vụ. Hòa giải khác biệt và khóa đáp án. Thống nhất trước ngân sách chính, ví dụ 30 giây trên mỗi cuộc. Dùng các ngưỡng còn lại để khảo sát. Chốt tiêu chí và ngưỡng xếp hạng trên tập riêng.
+3. Lưu một mã cuộc gọi mỗi dòng vào calls.txt và tạo lịch cho ít nhất bốn mã người duyệt. Giữ seed và lịch để tái lập. Mỗi cuộc có bốn người riêng biệt. Mỗi người luân phiên điều kiện và nhận thứ tự làm đã xáo trộn. Chỉ giao các dòng của chính họ.
 
 ~~~bash
-python3 -I scripts/study_summary.py ./trials
-python3 -I scripts/study_summary.py ./trials --gold ./gold.csv
+python3 -I scripts/study_schedule.py calls.txt R01 R02 R03 R04 --seed 1203 > plan.csv
 ~~~
 
-Bốn trường open, need, solution, closing nhận pass, miss, na hoặc unclear. Trường op nhận compliant, minor_issue, violation hoặc inconclusive. Trường emo nhận confirmed_calm, customer_frustrated, escalated_risk hoặc inconclusive. Trường outcome nhận resolved, pending, unresolved hoặc unclear.
+### Thu thập
 
-Công cụ chặn trùng cặp người duyệt và cuộc gọi, tách nhóm nguồn, chỉ đối chiếu cuộc đủ A, B và C. Chênh lệch là trung vị của hiệu thời gian trong từng cuộc, sau khi lấy trung vị mỗi điều kiện. Giá trị âm cho biết C nhanh hơn ở phép đo đó. Xem kèm mức trùng đáp án theo từng mục và số vi phạm bỏ sót. Không có đáp án hoặc không đủ mẫu thì trường tương ứng để null. Không dùng lượt chạy mô phỏng để công bố hiệu quả thực tế.
+- Mở **Thử nghiệm QA** tại `/study`, nhập mã và chọn điều kiện theo lịch. Sau khi tải ghi âm, bấm bắt đầu. Không mở Studio, kết quả hay bản đối chiếu trước khi hoàn tất. Việc phân công được kiểm tra sau khi thu, ứng dụng không khóa đường dẫn hoặc làm mù người tham gia.
+- Nghe rồi đánh dấu từng đoạn có căn cứ. Chỉ mốc thuộc vùng đã phát mới hợp lệ. Mốc cuối là bằng chứng chính. Thời gian thao tác gồm dừng, đổi tab và chờ phát. Ngân sách nghe dùng hợp các khoảng ghi âm đã phát, nghe lại không cộng thêm. Giá trị này không đo sự chú ý.
+- Hoàn thành bảy mục, tải từng trial-*.json vào thư mục trials. Tệp có mã người, mã cuộc, dấu nhận dạng đầu vào, lịch sử mốc và đáp án nhưng không chứa transcript hay audio. Dấu nhận dạng kiểm tra phiên bản giao thức, mã cuộc, nguồn, thời lượng, lượt, lời, vai và dự đoán gốc. Không so byte audio hoặc chống sửa tay. Không commit tệp đo, đáp án, lịch hoặc bản ghi.
+
+### Chấm bằng chứng
+
+Sao chép scripts/gold-template.csv thành gold.csv. Các trường open, need, solution, closing nhận pass, miss, na hoặc unclear. Trường op nhận compliant, minor_issue, violation hoặc inconclusive. Trường emo nhận confirmed_calm, customer_frustrated, escalated_risk hoặc inconclusive. Trường outcome nhận resolved, pending, unresolved hoặc unclear.
+
+Cột evidence dùng giây, gồm điểm đầu và loại điểm cuối. Trong ví dụ hư cấu dưới đây, 4–8 hoặc 12–16 đều chứng minh cùng sự kiện, còn 32–36 là sự kiện thứ hai. Khoảng thuộc hai sự kiện khác nhau không được chồng nhau. Bỏ trống khi chưa có đáp án thời gian.
+
+~~~csv
+callId,open,need,solution,closing,op,emo,outcome,evidence
+DEMO-0001,pass,pass,pass,pass,compliant,inconclusive,pending,4-8|12-16;32-36
+~~~
+
+~~~bash
+python3 -I scripts/study_summary.py ./trials --schedule plan.csv --gold gold.csv > summary.json
+~~~
+
+- Có thể bỏ --schedule khi chạy thử. Khi có lịch, chương trình từ chối sai nhóm, trùng, thiếu hoặc thừa lượt. Chặn trộn phiên bản và khác đầu vào cho cùng mã. Chỉ ghép cuộc đủ bốn nhóm, mỗi nhóm một người. Nếu thiếu --gold chỉ đo thời gian. Không có khoảng chuẩn thì các chỉ số cần bằng chứng để trống.
+- Mở **So sánh phương pháp** tại `/compare` sau khi đo. Màn C/D dùng hai kết quả gốc của một cuộc, không chạy GPU. Vạch trắng mô phỏng phần đoạn đã phân bổ theo ngân sách. Số lượt đề xuất không phải số sự kiện được tìm đúng. Mục **Báo cáo A/B/C/D** đọc summary.json cục bộ trên trình duyệt.
+- Tỷ lệ tìm được trong ngân sách là số sự kiện chuẩn có ít nhất một mốc đúng trước hoặc tại mức nghe cho phép chia số sự kiện chuẩn của cuộc, rồi lấy trung bình theo cuộc. Mỗi sự kiện chỉ tính một lần. Đây là phân tích sau đo, không cưỡng chế dừng. Tỷ lệ mốc đúng xét mọi lần đánh dấu. Đúng mốc cuối là chỉ số riêng. Báo cáo thời gian đến mốc đúng đầu tiên cùng số lượt tìm được, vì trung vị này chỉ tính các lượt thành công.
+- Đọc chênh lệch D − C cùng tỷ lệ mốc đúng, số ca được và mất, số vi phạm bỏ sót và trung vị chênh lệch thời gian từng cuộc. Khi D chậm hơn hoặc bỏ sót nhiều hơn, giữ nguyên kết quả. Thử nghiệm mô phỏng chỉ xác minh luồng, không chứng minh hiệu quả thực tế.
 
 ## Hạn mức và vận hành
 

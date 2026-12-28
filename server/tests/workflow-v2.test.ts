@@ -195,8 +195,9 @@ it('keeps assisted hints, editorial changes and QA decisions out of the control 
   const first = applyReview(t.db, 'Q', { baseVersion: 1, complete: false, utterances: edits, moments: {} })
   expect(first.version).toBe(2)
   applyReview(t.db, 'Q', { ...done, baseVersion: first.version, sheet: valid() })
-  const get = (arm: string) => t.api.get('/api/study/Q?arm=' + arm)
-  expect((await get('D')).status).toBe(400)
+  expect((await t.api.get('/api/study/Q?arm=C')).status).toBe(409)
+  const get = (arm: string) => t.api.get('/api/study/Q?v=2&arm=' + arm)
+  expect((await get('E')).status).toBe(400)
   const a = await get('A'),
     b = await get('B'),
     c = await get('C')
@@ -207,7 +208,10 @@ it('keeps assisted hints, editorial changes and QA decisions out of the control 
   expect(b.body.cues).toHaveLength(0)
   expect(c.body.turns).toEqual(b.body.turns)
   expect(c.body.cues.map((q: { id: string }) => q.id)).toEqual(['u0003', 'u0004'])
-  for (const r of [a, b, c])
+  const d = await get('D')
+  expect(d.body.cues).toEqual(c.body.cues)
+  expect(new Set([a,b,c,d].map(r=>r.body.snapshot)).size).toBe(1)
+  for (const r of [a, b, c, d])
     expect(JSON.stringify(r.body)).not.toMatch(
       /Secret edit|Thiếu hàng|ABSTAIN|opStatus|acoustic|lexical|flagged|auditLogs/,
     )
@@ -224,4 +228,20 @@ it('only exports the pinned completed sheet, excluding names, transcript, free t
   expect(r.body.evidence).toEqual({ id: 'u0003', start: 4, end: 5 })
   expect(r.body.items.length).toBe(4)
   expect(r.text).not.toMatch(/Private note|Thiếu hàng|Cho tôi|audit|username|actor|speaker/)
+})
+
+it('isolates the extra SER cue for D on the same original call without running the worker', async () => {
+  setup()
+  t.db.prepare("UPDATE calls SET audio_file='Q/a.wav' WHERE id='Q'").run()
+  repo.replaceUtterances(t.db,'Q', ['neutral','angry'].map((emotion,i)=>({
+    speaker:'customer' as const, start:i*4,end:i*4+2, text:i?'Ừ, vậy cũng được.':'Xin hoàn tiền.',
+    fused:{emotion:emotion as 'neutral'|'angry',confidence:0.9},decision:'AUTO_ACCEPT' as const
+  })))
+  const read=async (arm:string)=>(await t.api.get('/api/study/Q?v=2&arm='+arm)).body
+  const c=await read('C'),d=await read('D')
+  expect(d.turns).toEqual(c.turns)
+  expect(c.cues.map((q:{source:string})=>q.source)).toEqual(['text'])
+  expect(d.cues.map((q:{source:string})=>q.source)).toEqual(['text','emotion'])
+  expect(d.snapshot).toMatch(/^[a-f0-9]{64}$/)
+  expect(c.snapshot).toBe(d.snapshot)
 })
