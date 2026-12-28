@@ -1,0 +1,58 @@
+name: Retire integrated development branches once
+on:
+  push:
+    branches: [dev]
+permissions:
+  contents: write
+jobs:
+  retire:
+    if: github.repository == 'th3UnmatchedK1yo/1203_ISEMOTALK_KLTN' && github.event.before == 'd7a8d69125831e93a9a227da34f8f3966a6fb98c'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+      - name: Remove only previously inventoried, fully integrated heads
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          remote="$(git ls-remote --heads origin)"
+          head_of() { awk -v r="$1" '$2 == r { print $1 }' <<< "$remote"; }
+          tested="d7a8d69125831e93a9a227da34f8f3966a6fb98c"
+          test "$(git rev-parse HEAD^)" = "$tested"
+          test "$(head_of refs/heads/dev)" = "$GITHUB_SHA"
+          test "$(head_of refs/heads/main)" = "$tested"
+          test "$(git diff --name-only "$tested" HEAD)" = ".github/workflows/retire-integrated.yml"
+          # Only the historical heads recorded before integration can be removed.
+          # Refuse a changed tip or a commit outside the tested history.
+          leases=()
+          refspecs=()
+          while read -r sha ref; do
+            case "$ref" in refs/heads/feat/*|refs/heads/feature/*|refs/heads/fix/*) ;; *) exit 1 ;; esac
+            current="$(head_of "$ref")"
+            if [ -z "$current" ]; then continue; fi
+            test "$current" = "$sha" || { echo "Changed $ref. Aborting."; exit 1; }
+            git merge-base --is-ancestor "$sha" "$tested"
+            leases+=("--force-with-lease=$ref:$sha")
+            refspecs+=(":$ref")
+          done <<'INTEGRATED_REFS'
+          2f9ebd3f7dd1e8f55bfeb4bf1abb20735d55f908 refs/heads/feat/demo-sprint-api-20261102
+          8505fbdeab743e167f64691e9484e537d77fb587 refs/heads/feat/offline-faster-whisper-asr-20261102
+          45b2fdcf7fcc20102cf4e792fa0345806b4eb06b refs/heads/feat/phase1-product-discovery-20261125
+          f0d6880e181e0589b622e8d337525cba491a97d4 refs/heads/feat/phase2-data-foundation-20261125
+          f852216c1bd4586518eebf2a9a9f98a0ee66919f refs/heads/feat/ra-alser-web-phase1a
+          0f27248dfa50e998527897279bf90c474864d621 refs/heads/feat/readability-theme-20261102
+          c9e8d1a111bd5573e040fb51da38598ee6e52a83 refs/heads/feat/real-audio-intake-20261102
+          f8c72a40248a433d7ab5ad8a85086fc5699b7dec refs/heads/feat/remote-gpu-full-pipeline-20261123
+          399e7c2e8368f0be72a72b7bc6692ac03c7437c7 refs/heads/feat/thesis-demo-hardening-20261122
+          44821a82d2082140b07d492700210f76e2e2e92a refs/heads/feature/ser-review-workflow
+          9f7ced37d7ddbf253bc7946c111662bc8732e785 refs/heads/fix/qa-workflow-audit-20261114
+          INTEGRATED_REFS
+
+          # All deletions succeed together, or none do. Never update main or dev here.
+          if (( ${#refspecs[@]} )); then
+            git push --atomic "${leases[@]}" origin "${refspecs[@]}"
+          fi
+          git ls-remote --heads origin
