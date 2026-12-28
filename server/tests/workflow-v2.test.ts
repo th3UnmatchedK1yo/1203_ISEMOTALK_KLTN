@@ -70,6 +70,24 @@ it('locates transcript cues by customer role and never promotes ambiguity to a f
     ),
   ).toEqual([])
 })
+it('finds repeated contact and explicit timed follow-up without guessing the speaker or a violation', () => {
+  const turns = [
+    ['customer', 'Bên mình hỗ trợ nhanh quá ha, gọi ba lần rồi vẫn bắt chờ!'],
+    ['agent', 'Đơn hàng sẽ được giao trong 24 giờ tới, tôi gửi mã theo dõi qua tin nhắn nhé.'],
+    ['agent', 'Em sẽ gọi lại cho anh trước 10 giờ sáng mai.'],
+    ['customer', 'Tôi gọi 3 lần rồi.'],
+    ['unknown', 'Tôi gọi 3 lần rồi.'],
+    ['unknown', 'Em sẽ gọi lại trước 10 giờ.'],
+    ['agent', 'Em không hứa sẽ gọi lại trước 10 giờ.'],
+    ['customer', 'Tôi chưa hề gọi hai lần.'],
+    ['agent', 'Tôi gọi ba lần rồi.'],
+    ['agent', 'Em sẽ gửi sau.'],
+  ].map(([speaker, text], i) => ({ id: String(i), speaker, text, start: i, end: i + 1 }))
+  const cues = collectCues(turns, [])
+  expect(cues.map(c => c.id)).toEqual(['0', '1', '2', '3'])
+  expect(cues.every(c => c.source === 'text')).toBe(true)
+  expect(cues[1].reason).toContain('thời hạn')
+})
 it('keeps an incomplete sheet in draft only and rejects invented evidence even for drafts', async () => {
   setup()
   const put = (x: object) => t.api.put('/api/calls/Q/review').send({ ...done, ...x })

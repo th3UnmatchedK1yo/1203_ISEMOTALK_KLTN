@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useBlocker } from 'react-router-dom'
 import { Timer, Play, Bookmark, Download } from 'lucide-react'
 import { requestJson } from '@/lib/api'
+import { playbackAt } from '@/lib/studyPlayback'
 import { OP_STATUS_LABEL_VI, EMO_STATUS_LABEL_VI } from '@/lib/contract'
 import { clock, clipPlan, outcomes, choices, STEPS, type Cue } from '../../shared/workflow'
 import './study.css'
@@ -22,11 +23,6 @@ const fields: [string, string, Record<string, string>][] = [
   ['outcome', 'Kết quả cuối cuộc gọi', outcomes],
 ]
 const round = (x: number) => Math.round(x * 100) / 100
-function listened(a: HTMLAudioElement) {
-  let sum = 0
-  for (let i = 0; i < a.played.length; i++) sum += a.played.end(i) - a.played.start(i)
-  return round(sum)
-}
 export default function StudyPage() {
   const [source, setSource] = useState(''),
     [rater, setRater] = useState('')
@@ -38,6 +34,7 @@ export default function StudyPage() {
   const audio = useRef<HTMLAudioElement>(null)
   const [start, begin] = useState<number | null>(null)
   const [anchor, mark] = useState<number | null>(null)
+  const [playedHere, setPlayedHere] = useState(false)
   const first = useRef<number | null>(null),
     stopTime = useRef<number | null>(null)
   const [answers, answer] = useState<Record<string, string>>({})
@@ -63,6 +60,7 @@ export default function StudyPage() {
     audio.current?.pause()
     setTrial(null)
     setReady(false)
+    setPlayedHere(false)
     mark(null)
     begin(null)
     finish(null)
@@ -94,12 +92,20 @@ export default function StudyPage() {
     stopTime.current = end ?? null
     void a.play().catch(() => warn('Hãy dùng nút phát của trình nghe.'))
   }
+  function checkPosition(a: HTMLAudioElement) {
+    if (arm === 'A') setPlayedHere(!a.seeking && playbackAt(a.played, a.currentTime).canMark)
+  }
   function complete() {
     const a = audio.current
     if (!a || !trial || start === null || anchor === null || !active || fields.some(([k]) => !answers[k])) return
     a.pause()
     const seconds = round((performance.now() - start) / 1000)
-    const heardSeconds = listened(a)
+    const { heardSeconds, canMark } = playbackAt(a.played, anchor)
+    if (arm === 'A' && !canMark) {
+      mark(null)
+      warn('Hãy phát đoạn ghi âm rồi chọn lại mốc dẫn chứng.')
+      return
+    }
     const row = {
       schema: 'isemotalk.trial.v1',
       callId: source.trim(),
@@ -236,8 +242,12 @@ export default function StudyPage() {
                 setReady(Number.isFinite(e.currentTarget.duration) && e.currentTarget.duration > 0)
               }
               onError={() => warn('Không đọc được bản ghi. Hủy lượt này và kiểm tra tệp.')}
+              onSeeking={() => setPlayedHere(false)}
+              onSeeked={(e) => checkPosition(e.currentTarget)}
+              onEnded={(e) => checkPosition(e.currentTarget)}
               onTimeUpdate={(e) => {
                 const a = e.currentTarget
+                checkPosition(a)
                 if (stopTime.current !== null && a.currentTime >= stopTime.current) {
                   const end = stopTime.current
                   stopTime.current = null
@@ -245,7 +255,8 @@ export default function StudyPage() {
                   a.currentTime = end
                 }
               }}
-              onPause={() => {
+              onPause={(e) => {
+                checkPosition(e.currentTarget)
                 stopTime.current = null
               }}
             />
@@ -261,11 +272,20 @@ export default function StudyPage() {
               </>
             ) : (
               <>
+                {arm === 'A' && !playedHere && (
+                  <p>Phát đoạn ghi âm tại vị trí này để chọn mốc dẫn chứng.</p>
+                )}
                 <button
                   className="study-action"
+                  disabled={arm === 'A' && !playedHere}
                   onClick={() => {
                     const a = audio.current
                     if (a && start !== null) {
+                      if (arm === 'A' && (a.seeking || !playbackAt(a.played, a.currentTime).canMark)) {
+                        setPlayedHere(false)
+                        return
+                      }
+                      warn('')
                       first.current ??= round((performance.now() - start) / 1000)
                       mark(round(a.currentTime))
                     }

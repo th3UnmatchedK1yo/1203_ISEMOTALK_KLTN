@@ -102,6 +102,26 @@ export function validateSheet(
   return null
 }
 export type Cue = { id: string; start: number; end: number; reason: string; source: 'text' | 'emotion' | 'flag' }
+function transcriptCue(speaker: string, phrase: string) {
+  if (speaker === 'agent') {
+    // A time-bound next step is worth checking even in a calm call.
+    const followUp = /(?:^| )sẽ (?:được )?(?:giao|gọi lại|liên hệ lại|phản hồi|gửi|hoàn tiền|xử lý)(?: |$)/u
+    const deadline = /(?:^| )(?:trong|trước|lúc|sau) (?:vòng )?\d+ (?:phút|giờ|ngày|tiếng|hôm)|(?:^| )(?:hôm nay|ngày mai|sáng mai|chiều mai)(?: |$)/u
+    if (followUp.test(phrase) && deadline.test(phrase) && !/(?:không|chưa) (?:chắc |hứa |cam kết )?sẽ /u.test(phrase))
+      return 'Kiểm tra thời hạn nhân viên đã nêu'
+    return null
+  }
+  if (speaker !== 'customer') return null
+  if (/gặp (quản lý|trưởng|cấp trên)|chuyển (máy )?(cho |gặp )?(quản lý|cấp trên)/u.test(phrase))
+    return 'Đề nghị gặp quản lý'
+  if (/gọi (?:đến )?(?:lần thứ|(?:nhiều|mấy|hai|ba|bốn|năm|sáu|bảy|tám|chín|mười|[2-9]|[1-9]\d+) lần)(?: |$)/u.test(phrase)
+      && !/(?:không|chưa) (?:hề )?gọi /u.test(phrase))
+    return 'Khách nhắc đến việc gọi nhiều lần'
+  if (/khiếu nại|hoàn tiền|trừ tiền hai lần/u.test(phrase)) return 'Khiếu nại hoặc yêu cầu kiểm tra'
+  if (/chưa (được )?(giải quyết|xử lý|nhận)|vẫn (bị|chưa|bắt chờ|phải chờ)|chưa xong/u.test(phrase))
+    return 'Có thể còn vướng mắc'
+  return null
+}
 export function collectCues(
   turns: (Turn & { flagged?: boolean })[],
   moments: { type: string; utteranceIds: string[] }[],
@@ -118,16 +138,7 @@ export function collectCues(
       .toLocaleLowerCase('vi')
       .normalize('NFC')
       .replace(/[^\p{L}\p{N}]+/gu, ' ')
-    const hit =
-      u.speaker !== 'customer'
-        ? null
-        : /gặp (quản lý|trưởng|cấp trên)|chuyển (máy )?(cho |gặp )?(quản lý|cấp trên)/u.test(phrase)
-          ? 'Đề nghị gặp quản lý'
-          : /khiếu nại|hoàn tiền|trừ tiền hai lần|gọi (đến )?(lần thứ|nhiều lần)/u.test(phrase)
-            ? 'Khiếu nại hoặc yêu cầu kiểm tra'
-            : /chưa (được )?(giải quyết|xử lý|nhận)|vẫn (bị|chưa)|chưa xong/u.test(phrase)
-              ? 'Có thể còn vướng mắc'
-              : null
+    const hit = transcriptCue(u.speaker, phrase)
     const reason = u.flagged ? 'QA đã đánh dấu' : hit || (u.speaker === 'customer' && hints.get(u.id))
     if (reason)
       result.push({

@@ -28,6 +28,7 @@ def validate(row):
         x=row[k]
         check(type(x) in (int,float) and math.isfinite(x) and x>=0,'Invalid '+k)
     check(0 < row['duration'] and row['heardSeconds']<=row['duration']+.02 and row['evidenceAt']<=row['duration']+.02,'Audio timeline mismatch')
+    check(row['arm']!='A' or row['heardSeconds']>0, 'Audio-only trial requires playback')
     check(row['seconds']>0 and row['firstMarkerSeconds']<=row['seconds']+.02, 'Timing mismatch')
     check(all(row['answers'][k] in allowed for k,allowed in FIELDS.items()),'Invalid verdict')
 
