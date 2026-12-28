@@ -418,7 +418,8 @@ export function createApp({ db, config, client, pipeline }: AppDeps) {
     app.use((req, res, next) => {
       if (req.method !== 'GET' || path.extname(req.path) || !req.accepts('html')) return next()
       res.setHeader('Cache-Control', 'no-cache')
-      res.sendFile(path.join(dist, 'index.html'))
+      // Keep hidden release parents (e.g. ~/.local) outside Express's dotfile check.
+      res.sendFile('index.html', { root: dist })
     })
   }
 
