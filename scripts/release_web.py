@@ -10,13 +10,15 @@ import re
 import signal
 import socket
 import sqlite3
+import ssl
 import subprocess
 import sys
 import tempfile
 import time
 from contextlib import closing
-from urllib.error import HTTPError
-from urllib.request import ProxyHandler, build_opener
+from http.client import HTTPException
+from urllib.error import HTTPError, URLError
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 HOME = Path.home()
 ROOT = Path(__file__).resolve().parents[1]
@@ -29,7 +31,22 @@ SHA = "e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17"
 ORIGIN = "https://isemotalk.app"
 LOCAL = "http://127.0.0.1:18301"
 MARK = "# Managed by ISEmoTalk release_web.py\n"
-HTTP = build_opener(ProxyHandler({}))
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        # Every release URL must work as-is. Never visit or log a redirect target.
+        return None
+
+
+HTTP = build_opener(ProxyHandler({}), NoRedirect())
+ENTRY = re.compile(r"""<script\b[^>]*?\ssrc=["'](/assets/[A-Za-z0-9_.-]+\.js)["']""", re.I)
+
+
+class ProbeError(RuntimeError):
+    def __init__(self, message, retry=True):
+        super().__init__(message)
+        self.retry = retry
 
 
 def require(ok, reason):
@@ -53,23 +70,91 @@ def prop(field):
     return read("systemctl", "--user", "show", UNIT, "-p", field, "--value")
 
 
-def get(url, status=200):
+def get(base, path, status=200, accept="application/json"):
+    url = base + path
+    request = Request(url, headers={"Accept": accept, "User-Agent": "ISEmoTalk-Release/1.0"})
     try:
-        res = HTTP.open(url, timeout=6)
-    except HTTPError as exc:
-        res = exc
-    with res:
-        require(res.status == status and res.url == url, f"HTTP {res.status} for {url}")
-        return res.read(4_000_000)
+        try:
+            res = HTTP.open(request, timeout=6)
+        except HTTPError as exc:
+            res = exc  # The signed-out auth check expects HTTP 401.
+        with res:
+            if res.status != status or res.url != url:
+                raise ProbeError(f"{path}: HTTP {res.status}, expected {status}",
+                                 retry=res.status >= 500 or res.status == 404)
+            if path.startswith("/assets/") and res.headers.get_content_type() not in (
+                    "application/javascript", "text/javascript"):
+                raise ProbeError(f"{path}: expected JavaScript")
+            return res.read(4_000_000)
+    except (OSError, HTTPException) as exc:
+        reason = exc.reason if isinstance(exc, URLError) else exc
+        # Do not print response bodies, headers, redirects or raw network errors.
+        if isinstance(reason, socket.gaierror):
+            kind = "DNS lookup failed"
+        elif isinstance(reason, ssl.SSLError):
+            kind = "TLS handshake or certificate verification failed"
+        elif isinstance(reason, TimeoutError):
+            kind = "timeout"
+        else:
+            kind = type(reason).__name__
+        raise ProbeError(f"{path}: {kind}") from None
+
+
+def json_probe(base, path, status=200):
+    try:
+        payload = json.loads(get(base, path, status))
+    except (ValueError, RecursionError):
+        raise ProbeError(f"{path}: HTTP {status}, invalid JSON") from None
+    if not isinstance(payload, dict):
+        raise ProbeError(f"{path}: expected JSON object")
+    return payload
+
+
+def entry_asset(release):
+    match = ENTRY.search((release / "dist/index.html").read_text(encoding="utf-8"))
+    require(match, "Cannot identify JS entry in dist/index.html")
+    return match.group(1)
 
 
 def verify(base, asset=None):
-    require(json.loads(get(base + "/api/health"))["status"] == "ok", "API is not ready")
+    if json_probe(base, "/api/health").get("status") != "ok":
+        raise ProbeError("/api/health: API is not ready")
     if asset:
-        html = get(base + "/").decode()
-        require(asset in html, "Wrong frontend version")
-        require(len(get(base + asset)) > 1000, "Missing JS bundle")
-        get(base + "/api/auth/me", 401)
+        html = get(base, "/", accept="text/html").decode("utf-8", "replace")
+        if asset not in ENTRY.findall(html):
+            raise ProbeError(f"/: HTML does not load {asset}")
+        if len(get(base, asset, accept="*/*")) <= 1000:
+            raise ProbeError(f"{asset}: missing or truncated JavaScript")
+        if json_probe(base, "/api/auth/me", 401).get("code") != "unauthenticated":
+            raise ProbeError("/api/auth/me: unexpected 401 response", retry=False)
+
+
+def verify_public(sha, asset):
+    for attempt, delay in enumerate((2, 4, 8, 12, 0), 1):
+        try:
+            verify(ORIGIN, asset)
+        except ProbeError as exc:
+            print(f"[WARN] Public check {attempt}: {exc}", file=sys.stderr)
+            if not delay or not exc.retry:
+                raise SystemExit("[FAIL] Local release healthy. Public version unconfirmed. "
+                                 "Retry without redeploy: python3 -u scripts/release_web.py verify") from None
+            time.sleep(delay)
+        else:
+            print("[PASS] Published", ORIGIN, sha[:8])
+            return
+
+
+def verify_active():
+    # Use the running release, even when main has advanced since the switch.
+    require(prop("ActiveState") == "active", "Web service is not active")
+    release = Path(prop("WorkingDirectory"))
+    match = re.fullmatch(r"release-([0-9a-f]{8})-[A-Za-z0-9_-]+", release.name)
+    require(release.parent == STATE and match, "Expected a managed Studio release")
+    asset = entry_asset(release)
+    verify(LOCAL, asset)
+    sha = match.group(1)
+    print("[PASS] Local web", sha, asset)
+    verify_public(sha, asset)
 
 
 def wait_web(base, asset, proc=None):
@@ -172,7 +257,7 @@ def deploy(old):
     env.update(npm_config_nodedir=str(NODE), OMP_NUM_THREADS="1", RAYON_NUM_THREADS="2")
     run("npm", "ci", "--include=dev", "--no-audit", "--no-fund", env=env, cwd=release)
     run("npm", "run", "check", env=env, cwd=release)
-    asset = re.search(r'src="(/assets/[^"]+\.js)"', (release / "dist/index.html").read_text()).group(1)
+    asset = entry_asset(release)
     preflight(release, asset)
     backup = Path(tempfile.mkdtemp(prefix="backup-", dir=STATE))
     if old is not None:
@@ -200,18 +285,23 @@ def deploy(old):
         raise
     print("[PASS] Local web", sha[:8], asset)
     print("[INFO] To undo the web switch: python3 scripts/release_web.py rollback")
-    for _ in range(3):
-        try:
-            verify(ORIGIN, asset)
-            print("[PASS] Published", ORIGIN, sha[:8])
-            return
-        except (OSError, RuntimeError, ValueError, KeyError):
-            time.sleep(2)
-    raise RuntimeError("Local release healthy. Public version not confirmed. Check tunnel/cache.")
+    verify_public(sha, asset)
 
 
 def main():
     os.umask(0o077)
+    if sys.argv[1:] == ["verify"]:
+        try:
+            with (STATE / "lock").open("rb") as lock:
+                fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                verify_active()
+        except BlockingIOError:
+            sys.exit("[FAIL] Release operation in progress. Retry verification later.")
+        except RuntimeError as exc:
+            sys.exit(f"[FAIL] Local check: {exc}")
+        except (OSError, subprocess.SubprocessError) as exc:
+            sys.exit(f"[FAIL] Cannot inspect active release ({type(exc).__name__})")
+        return
     os.chdir(ROOT)
     STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
     require(STATE.stat().st_uid == os.getuid() and not STATE.stat().st_mode & 0o077, "Private state directory required")
@@ -228,7 +318,7 @@ def main():
         elif sys.argv[1:] == ["deploy"]:
             deploy(old)
         else:
-            sys.exit("Usage: python3 -u scripts/release_web.py deploy|rollback")
+            sys.exit("Usage: python3 -u scripts/release_web.py deploy|verify|rollback")
 
 
 def interrupted(*_):
