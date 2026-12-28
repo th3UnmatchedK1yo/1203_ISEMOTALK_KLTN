@@ -63,3 +63,21 @@ export ISEMO_WORKER_JOB_DIR="$HOME/.local/state/isemotalk/worker-demo"
 - Thời hạn 1–179 giây bao gồm nạp mô hình trong tiến trình con, loại trừ thời gian tải tệp. Web đợi tối đa 180 giây cho toàn yêu cầu. Dành khoảng trống cho truyền dữ liệu. Chế độ này khởi động lại mô hình cho từng việc, cần đo chi phí khởi động lạnh và thử đúng máy trước khi bật với GPU.
 - Thư mục phải thuộc tài khoản chạy worker, quyền 0700. SQLite jobs.sqlite chỉ ghi mã, trạng thái, giờ bắt đầu và thời gian đã chạy. Giữ sổ mã nếu cần ngăn phát lại qua lần khởi động sau. Không dùng NFS để chia sẻ khóa.
 - Khóa chỉ giới hạn các tiến trình cùng tuân thủ cấu hình. Nó không áp hạn mức VRAM toàn máy, kiểm soát ứng dụng khác hoặc áp đặt giới hạn giữa nhiều máy. Không thay đổi thiết lập của máy dùng chung khi thử mã.
+
+### Cập nhật web trên FTISU
+
+Chỉ dùng trên máy Linux x64 đang phục vụ web qua systemd người dùng ở cổng 18301 với worker riêng ở 18801. Từ bản clone sạch của main, chạy khi các yêu cầu đã xong và không có người đang tải tệp hay sửa phiếu.
+
+~~~bash
+git pull --ff-only origin main && python3 -u scripts/release_web.py deploy
+~~~
+
+Mỗi lần chạy tạo một thư mục mã riêng. Công cụ dùng Node 24.24.0 riêng đã kiểm tra SHA-256 khi tải, tái sử dụng cấu hình riêng hiện hành và tự kiểm tra bằng bản sao SQLite trên loopback. Cần đủ dung lượng cho bản sao ghi âm, DB và bản build. Nếu chưa cấu hình hạn mức, web dùng 180 phút mỗi tài khoản trong 24 giờ và 3 việc đang chờ hoặc xử lý trên hệ thống. Có thể đặt ISEMO_AUDIO_MINUTES_24H và ISEMO_MAX_ACTIVE_JOBS trong prod.env. Worker GPU và tunnel giữ nguyên.
+
+Web gián đoạn ngắn lúc chụp bản sao cuối và đổi service. Nếu kiểm tra tại máy thất bại sau khi dừng web, công cụ khởi động lại phiên bản trước. Nếu chỉ kiểm tra công khai thất bại, kiểm tra tunnel và cache trước khi quyết định quay lại. Khi cần quay lại bản web cũ, chạy lệnh dưới đây lúc hàng đợi đã trống.
+
+~~~bash
+python3 scripts/release_web.py rollback
+~~~
+
+Rollback đổi lại service web, giữ DB hiện hành cùng các phiếu mới. Không tự chép bản sao cũ đè lên DB. Đối chiếu dữ liệu và phiên bản schema trước khi khôi phục DB thủ công. Giữ kín thư mục ~/.local/share/isemotalk-web chứa bản sao lưu và các bản phát hành. Chủ máy tự quản lý thời hạn giữ các bản sao.
