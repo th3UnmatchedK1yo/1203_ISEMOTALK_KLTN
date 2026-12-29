@@ -5,6 +5,15 @@ import { arms, protocol, type Arm } from '../../shared/study'
 
 const count = z.number().int().nonnegative()
 const rate = z.number().min(0).max(1).nullable()
+const callCounts = z.object({
+  more: count,
+  equal: count,
+  fewer: count,
+  critical_calls: count,
+  lost_critical_calls: count,
+  gained_critical_calls: count,
+  more_with_critical_loss: count,
+})
 const armStats = z.object({
   matched_trials: count,
   median_seconds: z.number().nonnegative().nullable(),
@@ -14,6 +23,8 @@ const armStats = z.object({
   final_hit_rate: rate,
   marker_precision: rate,
   reference_violations: count,
+  reference_n: count.optional(),
+  agreement_by_field: z.object({ op: rate, emo: rate, outcome: rate }).optional(),
   missed_violations: count.nullable(),
   recall_at_heard_seconds: z.record(z.string(), rate),
   missed_critical_at_heard_seconds: z.record(z.string(), count.nullable()).optional(),
@@ -30,6 +41,7 @@ const schema = z
     median_paired_time_reduction_pct: z.number().max(100).nullable().optional(),
     reference_events: count.optional(),
     critical_events: count.optional(),
+    paired_calls_at_heard_seconds: z.record(z.string(), callCounts).optional(),
     paired_events_at_heard_seconds: z
       .record(
         z.string(),
@@ -55,6 +67,8 @@ const schema = z
     )
       return false
     const paired = s.paired_events_at_heard_seconds
+    const calls = s.paired_calls_at_heard_seconds
+    if (calls && (!paired || Object.keys(calls).length !== budgets.length)) return false
     if (
       paired &&
       (s.reference_events == null ||
@@ -70,6 +84,25 @@ const schema = z
         (!events || events.gained + events.lost + events.both + events.neither !== s.reference_events)
       )
         return false
+      const n = calls?.[b]
+      if (
+        calls &&
+        (!n ||
+          !events ||
+          n.more + n.equal + n.fewer !== s.evidence_pairs ||
+          n.more + n.more_with_critical_loss > events.gained ||
+          n.fewer > events.lost ||
+          n.critical_calls !== calls['30']?.critical_calls ||
+          n.critical_calls > Math.min(s.evidence_pairs, s.critical_events ?? 0) ||
+          Boolean(n.critical_calls) !== Boolean(s.critical_events) ||
+          n.lost_critical_calls >
+            Math.min(n.critical_calls, events.lost, s.arms.D.missed_critical_at_heard_seconds?.[b] ?? 0) ||
+          n.gained_critical_calls >
+            Math.min(n.critical_calls, events.gained, s.arms.C.missed_critical_at_heard_seconds?.[b] ?? 0) ||
+          n.more_with_critical_loss > Math.min(n.more, n.lost_critical_calls) ||
+          n.more + n.lost_critical_calls - n.more_with_critical_loss > s.evidence_pairs)
+      )
+        return false
       const delta = s.recall_delta_D_minus_C[b]
       const c = s.arms.C.recall_at_heard_seconds[b],
         d = s.arms.D.recall_at_heard_seconds[b]
@@ -82,6 +115,16 @@ const schema = z
       return Object.values(s.arms).every((a) => {
         const missed = a.missed_critical_at_heard_seconds?.[b]
         const recall = a.recall_at_heard_seconds[b]
+        if (
+          a.reference_n !== s.arms.A.reference_n ||
+          a.reference_violations !== s.arms.A.reference_violations ||
+          (a.reference_n !== undefined &&
+            (a.reference_n < Math.max(s.evidence_pairs, a.reference_violations) ||
+              a.reference_n > s.matched_calls ||
+              !a.agreement_by_field ||
+              !Object.values(a.agreement_by_field).every((v) => (v != null) === a.reference_n! > 0)))
+        )
+          return false
         return (
           a.matched_trials === s.matched_calls &&
           a.evidence_n === s.evidence_pairs &&
@@ -120,6 +163,7 @@ function Results({ summary: s }: { summary: z.infer<typeof schema> }) {
   const [budget, setBudget] = useState('30')
   const delta = s.recall_delta_D_minus_C[budget]
   const events = s.paired_events_at_heard_seconds?.[budget]
+  const calls = s.paired_calls_at_heard_seconds?.[budget]
   const reduction = s.median_paired_time_reduction_pct
   return (
     <>
@@ -193,6 +237,62 @@ function Results({ summary: s }: { summary: z.infer<typeof schema> }) {
               đã phát. Đpt là điểm phần trăm.
             </p>
           </div>
+          {calls && s.evidence_pairs > 0 && (
+            <div className="lab-block">
+              <div className="lab-row">
+                <h2>Thêm cảm xúc có làm mất bằng chứng?</h2>
+                <span className="lab-tag">
+                  {s.evidence_pairs} cuộc · {budget} giây
+                </span>
+              </div>
+              <p>
+                So số sự kiện tìm đúng trong từng cuộc với cùng thời gian nghe. C dùng từ khóa. D có thêm gợi
+                ý cảm xúc.
+              </p>
+              <div className="paired-distribution" aria-hidden="true">
+                {[calls.more, calls.equal, calls.fewer].map((value, i) => (
+                  <i key={i} style={{ width: (100 * value) / s.evidence_pairs + '%' }} />
+                ))}
+              </div>
+              <div className="paired-labels">
+                <span>
+                  D tìm nhiều hơn <b>{calls.more}</b>
+                </span>
+                <span>
+                  Bằng nhau <b>{calls.equal}</b>
+                </span>
+                <span>
+                  D tìm ít hơn <b>{calls.fewer}</b>
+                </span>
+              </div>
+              {calls.critical_calls ? (
+                <>
+                  <p>
+                    Trong {calls.critical_calls} cuộc có sự kiện quan trọng, D bỏ sót ít nhất một sự kiện mà C
+                    tìm được ở <b>{calls.lost_critical_calls} cuộc</b>. Chiều ngược lại có{' '}
+                    <b>{calls.gained_critical_calls} cuộc</b>. Một cuộc có thể thuộc cả hai nhóm.
+                  </p>
+                  {calls.more_with_critical_loss > 0 && (
+                    <p className="paired-warning">
+                      <b>Cần xem lại {calls.more_with_critical_loss} cuộc.</b> D tìm đúng nhiều sự kiện hơn
+                      nhưng bỏ sót ít nhất một sự kiện quan trọng mà C tìm được trong chính cuộc đó.
+                    </p>
+                  )}
+                </>
+              ) : (
+                <p>
+                  Chưa có sự kiện nào được đánh dấu quan trọng trong đáp án. Chưa đánh giá được rủi ro bỏ sót
+                  các sự kiện này.
+                </p>
+              )}
+              {s.matched_calls > s.evidence_pairs && (
+                <p>
+                  {s.matched_calls - s.evidence_pairs} cuộc đủ bốn lượt nhưng thiếu mốc chuẩn đã được loại
+                  khỏi phép tính này.
+                </p>
+              )}
+            </div>
+          )}
           {events && !!s.reference_events && (
             <div className="lab-block">
               <div className="lab-row">
@@ -235,6 +335,45 @@ function Results({ summary: s }: { summary: z.infer<typeof schema> }) {
                         s.critical_events,
                     )
                     .join('  ·  ')}
+                </p>
+              )}
+            </div>
+          )}
+          {s.arms.A.reference_n !== undefined && (
+            <div className="lab-block">
+              <h2>Kết luận có khớp đáp án?</h2>
+              {s.arms.A.reference_n > 0 ? (
+                <>
+                  <p>
+                    Tỷ lệ khớp trên {s.arms.A.reference_n} cuộc có đáp án, tính lúc nộp phiếu, độc lập với mức
+                    nghe đang chọn. Kết quả phụ thuộc cả vào người duyệt.
+                  </p>
+                  <div className="lab-table">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Nhóm</th>
+                          <th>Quy trình</th>
+                          <th>Cảm xúc</th>
+                          <th>Kết quả cuối cuộc</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {codes.map((k) => (
+                          <tr key={k}>
+                            <th>{k}</th>
+                            {(['op', 'emo', 'outcome'] as const).map((field) => (
+                              <td key={field}>{percent(s.arms[k].agreement_by_field?.[field])}</td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              ) : (
+                <p>
+                  Thiếu đáp án thẩm định. Chưa thể kết luận người duyệt chấm đúng hơn từ thời gian hoàn thành.
                 </p>
               )}
             </div>

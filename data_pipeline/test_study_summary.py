@@ -112,6 +112,37 @@ class EvidenceStudyTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         read_gold(path)
 
+    def test_net_gain_may_hide_loss_on_the_same_call(self):
+        from scripts.study_summary import intervals
+
+        self.gold["K1"].update(windows=intervals("1-3;10-13;20-23;30-33"), critical={0, 1})
+        c, d = self.rows[2:]
+        c.update(evidenceAt=1, markers=[dict(at=1, elapsed=7, heard=4)])
+        d.update(evidenceAt=31, markers=[
+            dict(at=10, elapsed=7, heard=4),
+            dict(at=11, elapsed=8, heard=5),
+            dict(at=31, elapsed=16, heard=12),
+        ])
+        report = self.compare(self.rows, self.gold)["mock"]
+        by_budget = report["paired_calls_at_heard_seconds"]
+        self.assertEqual(by_budget["10"]["equal"], 1)
+        self.assertEqual(by_budget["10"]["more_with_critical_loss"], 0)
+        self.assertEqual(report["recall_delta_D_minus_C"]["30"], 0.25)
+        self.assertEqual(by_budget["30"], dict(
+            more=1, fewer=0, equal=0, critical_calls=1, lost_critical_calls=1,
+            gained_critical_calls=1, more_with_critical_loss=1,
+        ))
+        self.assertEqual(self.compare(self.rows, {})["mock"]["paired_calls_at_heard_seconds"]["30"]["equal"], 0)
+
+    def test_paired_calls_count_only_complete_pairs_with_reference_windows(self):
+        extra = [dict(row, callId="K2") for row in self.rows]
+        extra[2].update(evidenceAt=30, markers=[dict(at=30, elapsed=7, heard=4)])
+        gold = dict(self.gold, K2=self.gold["K1"])
+        rows = self.rows + extra + [dict(self.rows[0], callId="K3")]
+        counts = self.compare(rows, gold)["mock"]["paired_calls_at_heard_seconds"]["30"]
+        self.assertEqual((counts["more"], counts["equal"], counts["fewer"]), (0, 1, 1))
+        self.assertEqual(counts["critical_calls"], 0)
+
     def test_invalid_experiments(self):
         for change in [
             dict(schema="isemotalk.trial.v1"),

@@ -111,3 +111,49 @@ it('distinguishes a lost critical event from a net change of zero', () => {
     expect(reports.safeParse({ real: { ...data, ...x } }).success).toBe(false)
   }
 })
+
+it('retains a critical loss when D finds more events, and checks the paired denominators', () => {
+  const c = {
+    ...stat,
+    reference_n: 1,
+    agreement_by_field: { op: 1, emo: 0, outcome: 1 },
+    recall_at_heard_seconds: { 30: 0.25 },
+    missed_critical_at_heard_seconds: { 30: 1 },
+  }
+  const d = { ...c, recall_at_heard_seconds: { 30: 0.5 } }
+  const counts = {
+    more: 1,
+    equal: 0,
+    fewer: 0,
+    critical_calls: 1,
+    lost_critical_calls: 1,
+    gained_critical_calls: 1,
+    more_with_critical_loss: 1,
+  }
+  const data = {
+    ...old,
+    reference_events: 4,
+    critical_events: 2,
+    recall_delta_D_minus_C: { 30: 0.25 },
+    paired_events_at_heard_seconds: { 30: { both: 0, gained: 2, lost: 1, neither: 1 } },
+    paired_calls_at_heard_seconds: { 30: counts },
+    arms: { A: c, B: c, C: c, D: d },
+  }
+  expect(reports.parse({ mock: data }).mock.paired_calls_at_heard_seconds?.['30']).toEqual(counts)
+  for (const clash of [
+    { more: 0 },
+    { equal: 1 },
+    { lost_critical_calls: 0 },
+    { more_with_critical_loss: 2 },
+    { critical_calls: 2 },
+  ]) {
+    expect(
+      reports.safeParse({ real: { ...data, paired_calls_at_heard_seconds: { 30: { ...counts, ...clash } } } })
+        .success,
+    ).toBe(false)
+  }
+  expect(
+    reports.safeParse({ mock: { ...data, arms: { ...data.arms, C: { ...c, reference_n: 0 } } } }).success,
+  ).toBe(false)
+  expect(reports.safeParse({ mock: { ...data, paired_calls_at_heard_seconds: {} } }).success).toBe(false)
+})

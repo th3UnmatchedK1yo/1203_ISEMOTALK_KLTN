@@ -178,6 +178,32 @@ def evidence_stats(scored):
     )
 
 
+def paired_call_counts(pairs, budget):
+    """Count calls, keeping losses of a specific critical event despite net improvements."""
+    more = fewer = critical_calls = lost = gained = more_with_loss = 0
+    for c, d in pairs:
+        before, after = c["found"][budget], d["found"][budget]
+        more += len(after) > len(before)
+        fewer += len(after) < len(before)
+        critical = c["critical"]
+        if critical:
+            critical_calls += 1
+            if (before - after) & critical:
+                lost += 1
+                more_with_loss += len(after) > len(before)
+            if (after - before) & critical:
+                gained += 1
+    return dict(
+        more=more,
+        fewer=fewer,
+        equal=len(pairs) - more - fewer,
+        critical_calls=critical_calls,
+        lost_critical_calls=lost,
+        gained_critical_calls=gained,
+        more_with_critical_loss=more_with_loss,
+    )
+
+
 def verify_schedule(rows, path):
     with path.open(encoding="utf-8-sig", newline="") as f:
         plan = [(r["callId"], r["rater"], r["arm"]) for r in csv.DictReader(f)]
@@ -294,6 +320,9 @@ def summarize(rows, refs):
                 ),
                 reference_events=sum(c["event_count"] for c, _ in pairs),
                 critical_events=sum(len(c["critical"]) for c, _ in pairs),
+                paired_calls_at_heard_seconds={
+                    b: paired_call_counts(pairs, b) for b in map(str, BUDGETS)
+                },
                 paired_events_at_heard_seconds={
                     b: dict(
                         gained=sum(len(d["found"][b] - c["found"][b]) for c, d in pairs),
