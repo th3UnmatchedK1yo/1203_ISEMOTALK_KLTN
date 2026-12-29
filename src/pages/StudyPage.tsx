@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { z } from 'zod'
 import { Link, useBlocker } from 'react-router-dom'
 import { Timer, Play, Bookmark, Download } from 'lucide-react'
 import { requestJson } from '@/lib/api'
@@ -7,7 +8,31 @@ import { OP_STATUS_LABEL_VI, EMO_STATUS_LABEL_VI } from '@/lib/contract'
 import { clock, clipPlan, outcomes, choices, STEPS } from '../../shared/workflow'
 import './study.css'
 
-import { arms, protocol, hundredth as round, type Trial, type StudyMarker } from '../../shared/study'
+import {
+  arms,
+  protocol,
+  trialExposure,
+  hundredth as round,
+  type Trial,
+  type StudyMarker,
+} from '../../shared/study'
+
+const assignment = z
+  .object({
+    schema: z.literal('isemotalk.plan.v3'),
+    rater: z.string().regex(/^[A-Za-z0-9_]{1,24}$/),
+    tasks: z
+      .array(
+        z.object({
+          callId: z.string().regex(/^[A-Za-z0-9_][A-Za-z0-9_-]{0,79}$/),
+          arm: z.enum(['A', 'B', 'C', 'D']),
+        }),
+      )
+      .min(1)
+      .max(10000),
+  })
+  .refine((p) => new Set(p.tasks.map((t) => t.callId)).size === p.tasks.length)
+type Assignment = z.infer<typeof assignment>
 
 const fields: [string, string, Record<string, string>][] = [
   ...STEPS.map(([key, label]): [string, string, Record<string, string>] => [key, label, choices]),
@@ -20,6 +45,28 @@ export default function StudyPage() {
   const [source, setSource] = useState(''),
     [rater, setRater] = useState('')
   const [arm, select] = useState<Trial['arm']>('A')
+  const [plan, setPlan] = useState<Assignment | null>(null)
+  const [position, setPosition] = useState(0)
+  function chooseTask(list: Assignment | null, index = 0) {
+    setPlan(list)
+    setPosition(index)
+    setRater(list?.rater ?? '')
+    setSource(list?.tasks[index]?.callId ?? '')
+    select(list?.tasks[index]?.arm ?? 'A')
+    warn('')
+  }
+  async function importPlan(file?: File) {
+    if (!file || busy) return
+    wait(true)
+    try {
+      if (file.size > 2_000_000) throw Error()
+      chooseTask(assignment.parse(JSON.parse(await file.text())))
+    } catch {
+      warn('Cần lịch cá nhân plan-*.json v3 hợp lệ, tối đa 2 MB.')
+    } finally {
+      wait(false)
+    }
+  }
   const [trial, setTrial] = useState<Trial | null>(null),
     [busy, wait] = useState(false),
     [ready, setReady] = useState(false)
@@ -28,6 +75,7 @@ export default function StudyPage() {
   const [start, begin] = useState<number | null>(null)
   const [anchor, mark] = useState<number | null>(null)
   const [playedHere, setPlayedHere] = useState(false)
+  const [noEvidence, setNoEvidence] = useState('')
   const [markerCount, setMarkerCount] = useState(0)
   const markers = useRef<StudyMarker[]>([]),
     stopTime = useRef<number | null>(null)
@@ -60,18 +108,20 @@ export default function StudyPage() {
     finish(null)
     answer({})
     warn('')
-    setSource('')
+    if (plan) chooseTask(plan, position + (result ? 1 : 0))
+    else setSource('')
     markers.current = []
     setMarkerCount(0)
+    setNoEvidence('')
     stopTime.current = null
   }
   async function load() {
-    if (busy) return
+    if (busy || (plan && !plan.tasks[position])) return
     wait(true)
     warn('')
     try {
       const data = await requestJson<Trial>(
-        '/api/study/' + encodeURIComponent(source.trim()) + '?v=2&arm=' + arm,
+        '/api/study/' + encodeURIComponent(source.trim()) + '?v=3&arm=' + arm,
       )
       if (data.protocol !== protocol || data.arm !== arm || !data.audio.startsWith('/api/calls/'))
         throw Error('Gói dữ liệu không khớp điều kiện đo.')
@@ -94,13 +144,24 @@ export default function StudyPage() {
   }
   function complete() {
     const a = audio.current
-    if (!a || !trial || start === null || anchor === null || !active || fields.some(([k]) => !answers[k]))
+    if (
+      !a ||
+      !trial ||
+      start === null ||
+      (anchor === null && !noEvidence) ||
+      !active ||
+      fields.some(([k]) => !answers[k])
+    )
       return
     a.pause()
     const seconds = round((performance.now() - start) / 1000)
-    const { heardSeconds, canMark } = playbackAt(a.played, anchor)
-    if (!canMark) {
-      mark(null)
+    const { heardSeconds, canMark } = playbackAt(a.played, anchor ?? 0)
+    if (anchor === null) {
+      if (markers.current.length || heardSeconds <= 0) {
+        warn('Cần nghe bản ghi trước khi nộp lượt không có bằng chứng.')
+        return
+      }
+    } else if (!canMark) {
       warn('Hãy phát đoạn ghi âm rồi chọn lại mốc dẫn chứng.')
       return
     }
@@ -115,7 +176,9 @@ export default function StudyPage() {
       seconds,
       heardSeconds,
       duration: round(a.duration),
-      firstMarkerSeconds: markers.current[0].elapsed,
+      firstMarkerSeconds: markers.current[0]?.elapsed ?? null,
+      noEvidence: noEvidence || null,
+      exposure: trialExposure(trial),
       evidenceAt: anchor,
       answers,
     }
@@ -132,7 +195,7 @@ export default function StudyPage() {
   }
   const clips = trial ? clipPlan(trial.cues, trial.duration) : []
   return (
-    <div className="is-study">
+    <div className={active ? 'is-study measuring' : 'is-study'}>
       <header>
         <span>
           <Timer size={16} /> ISEmoTalk · Đo thao tác
@@ -144,7 +207,7 @@ export default function StudyPage() {
         </p>
         {!trial && (
           <Link className="study-link" to="/compare">
-            Xem đối chiếu C/D và báo cáo sau thử nghiệm →
+            Mở báo cáo sau khi đo →
           </Link>
         )}
       </header>
@@ -160,53 +223,101 @@ export default function StudyPage() {
             void load()
           }}
         >
-          <div className="study-choices">
-            {Object.entries(arms).map(([code, label]) => (
-              <button
-                type="button"
-                key={code}
-                aria-pressed={arm === code}
-                disabled={busy}
-                onClick={() => select(code as Trial['arm'])}
-              >
-                <strong>{code}</strong>
-                {label}
-              </button>
-            ))}
+          <div className="study-plan">
+            {plan ? (
+              <>
+                <span>
+                  {plan.rater} ·{' '}
+                  {position === plan.tasks.length
+                    ? 'Đã đến cuối lịch'
+                    : 'Lượt ' + (position + 1) + ' / ' + plan.tasks.length}
+                </span>
+                <select
+                  aria-label="Vị trí trong lịch"
+                  value={position}
+                  disabled={busy}
+                  onChange={(e) => chooseTask(plan, Number(e.target.value))}
+                >
+                  {plan.tasks.map((t, i) => (
+                    <option key={t.callId} value={i}>
+                      {i + 1} · {t.callId}
+                    </option>
+                  ))}
+                  {position === plan.tasks.length && <option value={position}>Hoàn tất</option>}
+                </select>
+                <button type="button" disabled={busy} onClick={() => chooseTask(null)}>
+                  Đóng lịch
+                </button>
+              </>
+            ) : (
+              <label>
+                Mở lịch cá nhân (tùy chọn)
+                <input
+                  type="file"
+                  accept=".json"
+                  disabled={busy}
+                  onChange={(e) => {
+                    void importPlan(e.target.files?.[0])
+                    e.target.value = ''
+                  }}
+                />
+              </label>
+            )}
           </div>
-          <h2>Chuẩn bị lượt đo</h2>
-          <p>
-            Dùng mã ẩn danh và điều kiện được phân trước. Mỗi người chỉ đánh giá một lần trên mỗi cuộc gọi.
-          </p>
-          <fieldset disabled={busy}>
-            <label>
-              Mã người duyệt
-              <input
-                autoComplete="off"
-                required
-                disabled={busy}
-                pattern="[A-Za-z0-9_]{1,24}"
-                placeholder="R01"
-                value={rater}
-                onChange={(e) => setRater(e.target.value)}
-              />
-            </label>
-            <label>
-              Mã cuộc gọi
-              <input
-                autoComplete="off"
-                required
-                disabled={busy}
-                pattern="[A-Za-z0-9_\-]{1,80}"
-                placeholder="CALL-0001"
-                value={source}
-                onChange={(e) => setSource(e.target.value)}
-              />
-            </label>
-          </fieldset>
-          <button className="study-action" disabled={busy}>
-            {busy ? 'Đang chuẩn bị…' : 'Chuẩn bị'}
-          </button>
+          {plan && position === plan.tasks.length ? (
+            <p role="status">Hết lịch cá nhân. Kiểm tra các tệp đã tải trước khi đóng trang.</p>
+          ) : (
+            <>
+              <div className={plan ? 'study-choices assigned' : 'study-choices'}>
+                {Object.entries(arms).map(([code, label]) => (
+                  <button
+                    type="button"
+                    key={code}
+                    aria-pressed={arm === code}
+                    disabled={busy || !!plan}
+                    onClick={() => select(code as Trial['arm'])}
+                  >
+                    <strong>{code}</strong>
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <h2>Chuẩn bị lượt đo</h2>
+              <p>
+                Dùng mã ẩn danh và điều kiện được phân trước. Mỗi người chỉ đánh giá một lần trên mỗi cuộc
+                gọi.
+              </p>
+              <fieldset disabled={busy || !!plan}>
+                <label>
+                  Mã người duyệt
+                  <input
+                    autoComplete="off"
+                    required
+                    disabled={busy}
+                    pattern="[A-Za-z0-9_]{1,24}"
+                    placeholder="R01"
+                    value={rater}
+                    onChange={(e) => setRater(e.target.value)}
+                  />
+                </label>
+                <label>
+                  Mã cuộc gọi
+                  <input
+                    autoComplete="off"
+                    required
+                    disabled={busy}
+                    pattern="[A-Za-z0-9_][A-Za-z0-9_\-]{0,79}"
+                    placeholder="CALL-0001"
+                    value={source}
+                    onChange={(e) => setSource(e.target.value)}
+                  />
+                </label>
+              </fieldset>
+              <button className="study-action" disabled={busy || (!!plan && position === plan.tasks.length)}>
+                {busy ? 'Đang chuẩn bị…' : 'Chuẩn bị'}
+              </button>
+            </>
+          )}
         </form>
       ) : result ? (
         <section>
@@ -272,7 +383,8 @@ export default function StudyPage() {
               <>
                 <p>
                   Thời gian tính cả lúc dừng và chuyển tab. Nghe rồi đánh dấu từng đoạn có giá trị. Mốc cuối
-                  là dẫn chứng chính. Hoàn tất bảy mục trước khi nộp.
+                  là dẫn chứng chính. Nếu đã nghe mà chưa xác định được mốc, chọn lý do bên dưới. Hoàn tất bảy
+                  mục trước khi nộp.
                 </p>
                 <button className="study-action" disabled={!ready} onClick={() => begin(performance.now())}>
                   Bắt đầu đo
@@ -298,6 +410,7 @@ export default function StudyPage() {
                         elapsed: round((performance.now() - start) / 1000),
                         heard: playbackAt(a.played, at).heardSeconds,
                       })
+                      setNoEvidence('')
                       setMarkerCount(markers.current.length)
                       mark(at)
                       warn('')
@@ -306,6 +419,28 @@ export default function StudyPage() {
                 >
                   <Bookmark size={15} /> Chọn mốc hiện tại
                 </button>
+                {markerCount === 0 && (
+                  <label className="study-absence">
+                    Chưa tìm thấy bằng chứng?
+                    <select
+                      value={noEvidence}
+                      onChange={(e) => {
+                        setNoEvidence(e.target.value)
+                        warn('')
+                      }}
+                    >
+                      <option value="">Tôi sẽ đánh dấu mốc</option>
+                      <option value="not_found">Đã nghe nhưng chưa tìm thấy</option>
+                      <option value="unclear_role">Chưa xác định được người nói</option>
+                      <option value="unclear_audio">Âm thanh không đủ rõ</option>
+                    </select>
+                    {noEvidence && (
+                      <small>
+                        Chọn mốc sẽ thay thế lý do này. Nếu chưa đủ căn cứ, chọn kết luận chưa rõ.
+                      </small>
+                    )}
+                  </label>
+                )}
                 {anchor !== null && (
                   <button onClick={() => playFrom(anchor)}>
                     Mốc chính {clock(anchor)} · {markerCount} lần đánh dấu
@@ -327,6 +462,11 @@ export default function StudyPage() {
                 {(arm === 'C' || arm === 'D') && (
                   <>
                     <h2>Đoạn gợi ý</h2>
+                    {trial.turns.some((t) => t.speaker === 'unknown') && (
+                      <p>
+                        Với lượt chưa rõ vai, chỉ dùng từ khóa để định vị. Nghe trước khi xác định người nói.
+                      </p>
+                    )}
                     {!clips.length && <p>Chưa có đoạn gợi ý.</p>}
                     {clips.map((c) => (
                       <button key={c.start} onClick={() => playFrom(c.start, c.end)}>
@@ -380,7 +520,7 @@ export default function StudyPage() {
                 <button
                   className="study-action"
                   onClick={complete}
-                  disabled={anchor === null || fields.some(([k]) => !answers[k])}
+                  disabled={(anchor === null && !noEvidence) || fields.some(([k]) => !answers[k])}
                 >
                   Nộp và dừng đo
                 </button>

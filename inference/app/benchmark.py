@@ -9,6 +9,7 @@ import json
 import math
 import multiprocessing
 import os
+import random
 import statistics
 import tempfile
 import time
@@ -109,7 +110,10 @@ def measure(profile, paths, repeats, agent_channel, demo):
             raise RuntimeError("CUDA is unavailable")
     # Read checksums outside timed sections. Only the combined input ID leaves this process.
     hashes = [digest(path) for path in paths]
+    if not demo and len(hashes) != len(set(hashes)):
+        raise ValueError("Duplicate recording content")
     samples = []
+    reserved = []
     asr = []
     decisions = []
     for i, path in enumerate([paths[0]] + paths * repeats):
@@ -130,6 +134,8 @@ def measure(profile, paths, repeats, agent_channel, demo):
             raise RuntimeError("Invalid duration")
         asr.append(fingerprint(result["utterances"]))
         decisions.append(fingerprint([(p["fused"]["emotion"], p["decision"]) for p in result["predictions"]]))
+        if cuda and i > 0:
+            reserved.append(cuda.max_memory_reserved(0) / 1048576)
         stages = result["stageDurationsMs"]
         samples.append(
             dict(
@@ -145,6 +151,7 @@ def measure(profile, paths, repeats, agent_channel, demo):
         raise RuntimeError("Inputs changed during the benchmark")
     return dict(
         samples=samples,
+        reserved_mib=max(reserved) if reserved else None,
         inputs=fingerprint(hashes),
         asr=fingerprint(asr),
         decisions=fingerprint(decisions),
@@ -178,6 +185,35 @@ def summarize(samples):
     )
 
 
+def paired_intervals(runs, count, same_outputs):
+    """Keep repeats and profiles together. Ratio of sums matches the headline RTF."""
+    if count < 5:
+        return None
+    per_clip = []
+    for i in range(count):
+        rows = [runs[p]["samples"][i + 1 :: count] for p in PROFILES]
+        per_clip.append(
+            (
+                sum(item["audio_s"] for item in rows[0]),
+                *(sum(item["elapsed_ms"] for item in items) for items in rows),
+            )
+        )
+    rng = random.Random(1203)
+    extra, saving = [], []
+    for _ in range(2000):
+        sample = rng.choices(per_clip, k=count)
+        audio, asr, shared, reencode = map(sum, zip(*sample, strict=True))
+        extra.append(3.6 * (shared - asr) / audio)
+        if same_outputs:
+            saving.append(100 * (1 - shared / reencode))
+
+    def bounds(values):
+        values.sort()
+        return [round(values[i], 6) for i in (49, 1949)]
+
+    return dict(extra_seconds=bounds(extra), saving_pct=bounds(saving) if same_outputs else None)
+
+
 def report(runs, count, repeats, demo, channel):
     base = runs["asr"]
     for p in PROFILES:
@@ -188,8 +224,11 @@ def report(runs, count, repeats, demo, channel):
             raise ValueError("Mismatched audio durations")
         if len(other["samples"]) != count * repeats + 1:
             raise ValueError("Incomplete measurement")
+    same = runs["shared"]["decisions"] == runs["reencode"]["decisions"]
     return dict(
         schema="isemotalk.benchmark.v1",
+        order=list(runs),
+        paired_95=None if demo else paired_intervals(runs, count, same),
         mode="mock" if demo else "real",
         device=base["device"],
         hardware=base["hardware"],
@@ -200,12 +239,14 @@ def report(runs, count, repeats, demo, channel):
         audio_seconds=sum(r["audio_s"] for r in base["samples"][1 : count + 1]),
         input_sha256=base["inputs"],
         bundle_sha256=base["model"],
-        same_outputs=runs["shared"]["decisions"] == runs["reencode"]["decisions"],
-        profiles={p: summarize(runs[p]["samples"]) for p in PROFILES},
+        same_outputs=same,
+        profiles={
+            p: dict(summarize(runs[p]["samples"]), reserved_mib=runs[p].get("reserved_mib")) for p in PROFILES
+        },
     )
 
 
-def benchmark(paths, out, *, demo, repeats, channel, timeout):
+def benchmark(paths, out, *, demo, repeats, channel, timeout, require_cuda=False, reverse=False):
     if (
         not 1 <= repeats <= 20
         or not 1 <= len(paths) <= 100
@@ -214,6 +255,8 @@ def benchmark(paths, out, *, demo, repeats, channel, timeout):
     ):
         raise ValueError("Check repeats (1–20), recording count (1–100), channel and timeout")
     s = config(demo)
+    if require_cuda and (demo or s.asr_device != "cuda"):
+        raise ValueError("CUDA is required. Refusing CPU or demo measurements")
     if len(set(paths)) != len(paths) or any(
         not p.is_file() or p.stat().st_size > s.max_upload_bytes for p in paths
     ):
@@ -222,7 +265,7 @@ def benchmark(paths, out, *, demo, repeats, channel, timeout):
         raise ValueError("Use a new output directory")
     with tempfile.TemporaryDirectory() as tmp:
         results = {}
-        for profile in PROFILES:
+        for profile in reversed(PROFILES) if reverse else PROFILES:
             print(f"Measuring {profile} ({s.mode}, {s.asr_device})", flush=True)
             tmp_file = Path(tmp) / profile
             # A separate process releases model and CUDA memory before starting the next variant.
@@ -265,6 +308,10 @@ def main():
         "--audio", type=Path, nargs="+", help="Approved local files for a real, offline benchmark"
     )
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--require-cuda", action="store_true", help="Fail if the real worker is not on CUDA")
+    parser.add_argument(
+        "--reverse", action="store_true", help="Reverse profile order for a separate replication"
+    )
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--agent-channel", type=int, choices=(0, 1), default=0)
     parser.add_argument("--timeout", type=int, default=900, help="Seconds per profile")
@@ -288,6 +335,8 @@ def main():
                 repeats=args.repeats,
                 channel=args.agent_channel,
                 timeout=args.timeout,
+                require_cuda=args.require_cuda,
+                reverse=args.reverse,
             )
     except (ValueError, OSError) as exc:
         parser.error(str(exc))

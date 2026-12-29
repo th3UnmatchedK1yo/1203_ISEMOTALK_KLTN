@@ -18,6 +18,7 @@ function Board({ data }: { data: typeof demo | Trial }) {
   const audio = useRef<HTMLAudioElement>(null)
   const [err, showError] = useState('')
   const live = 'audio' in data
+  const unknown = data.turns.filter((t) => t.speaker === 'unknown').length
   const extra = data.cues.filter((c) => c.source === 'emotion')
   const { duration } = data
   const plans = cuePlans(data.cues, duration)
@@ -127,6 +128,12 @@ function Board({ data }: { data: typeof demo | Trial }) {
           Chọn một lượt để {live ? 'nghe tiếp từ một giây trước mốc' : 'xem vị trí'}. Số gợi ý tăng chưa cho
           biết QA tìm đúng hơn. Xem báo cáo để đối chiếu với đáp án độc lập.
         </p>
+        {unknown > 0 && (
+          <p className="lab-note">
+            {unknown}/{data.turns.length} lượt chưa rõ vai. Hai cách cùng tìm từ khóa ở những lượt này. Hãy
+            nghe để xác minh người nói. D chỉ bổ sung cảm xúc khi đã xác định vai khách.
+          </p>
+        )}
         {data.cues.length === 0 && <p>Không có gợi ý cho cuộc này. Vẫn cần lấy mẫu kiểm tra.</p>}
         {data.cues.map((c) => {
           const t = data.turns.find((t) => t.id === c.id)
@@ -169,7 +176,7 @@ function Explorer() {
     queryFn: async ({ signal }) => {
       const packets = await Promise.all(
         keys.map((k) =>
-          requestJson<Trial>('/api/study/' + encodeURIComponent(id) + '?v=2&arm=' + k, { signal }),
+          requestJson<Trial>('/api/study/' + encodeURIComponent(id) + '?v=3&arm=' + k, { signal }),
         ),
       )
       const [c, d] = packets

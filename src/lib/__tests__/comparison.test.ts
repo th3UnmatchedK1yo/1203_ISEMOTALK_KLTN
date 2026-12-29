@@ -31,3 +31,37 @@ it('merges overlapping windows and clips the final one to the audio duration', (
   )
   expect(D).toEqual([{ start: 0, end: 6, ids: ['x', 'y'] }])
 })
+
+import { trialExposure, protocol, type Trial } from '../../../shared/study'
+import { collectCues } from '../../../shared/workflow'
+
+it('counts an extra cue separately from extra time and never invents a role', () => {
+  const turns: Trial['turns'] = [
+    { id: '1', speaker: 'unknown', text: 'Em sẽ gọi lại trước 10 giờ.', start: 1, end: 8 },
+    { id: '2', speaker: 'customer', text: 'Ừ', start: 3, end: 6 },
+  ]
+  const cues = collectCues(turns, [{ type: 'escalation', utteranceIds: ['2'] }], true)
+  const trial: Trial = {
+    protocol,
+    snapshot: 'x',
+    arm: 'D',
+    audio: 'test',
+    duration: 10,
+    provenance: 'mock',
+    turns,
+    cues,
+  }
+  expect(trialExposure(trial)).toEqual({
+    turns: 2,
+    unknown: 1,
+    customers: 1,
+    unassigned_text: 1,
+    text: 1,
+    emotion: 1,
+    extra_seconds: 0,
+  })
+  expect(trialExposure({ ...trial, arm: 'B' })).toBeNull()
+  expect(
+    collectCues([{ ...turns[1], speaker: 'unknown' }], [{ type: 'escalation', utteranceIds: ['2'] }], true),
+  ).toEqual([])
+})

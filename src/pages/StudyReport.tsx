@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { z } from 'zod'
 import { FileText, Upload } from 'lucide-react'
-import { arms, protocol, type Arm } from '../../shared/study'
+import { arms, protocol, legacyProtocol, type Arm } from '../../shared/study'
 
 const count = z.number().int().nonnegative()
 const rate = z.number().min(0).max(1).nullable()
@@ -14,6 +14,28 @@ const callCounts = z.object({
   gained_critical_calls: count,
   more_with_critical_loss: count,
 })
+const interval = z
+  .tuple([z.number(), z.number()])
+  .refine(([lo, hi]) => lo <= hi)
+  .nullable()
+const exposure = z.object({
+  added: count,
+  extended: count,
+  unchanged: count,
+  empty: count,
+  unknown_roles: count,
+  no_customer: count,
+  fallback: count,
+  scored_added: count,
+  time_ci: interval,
+  budgets: z.record(
+    z.string(),
+    z.object({
+      recall_ci: interval,
+      added_delta: z.number().min(-1).max(1).nullable(),
+    }),
+  ),
+})
 const armStats = z.object({
   matched_trials: count,
   median_seconds: z.number().nonnegative().nullable(),
@@ -22,6 +44,8 @@ const armStats = z.object({
   evidence_n: count,
   final_hit_rate: rate,
   marker_precision: rate,
+  precision_n: count.optional(),
+  without_marker: z.object({ not_found: count, unclear_audio: count, unclear_role: count }).optional(),
   reference_violations: count,
   reference_n: count.optional(),
   agreement_by_field: z.object({ op: rate, emo: rate, outcome: rate }).optional(),
@@ -31,7 +55,8 @@ const armStats = z.object({
 })
 const schema = z
   .object({
-    protocol: z.literal(protocol),
+    protocol: z.enum([protocol, legacyProtocol]),
+    exposure: exposure.optional(),
     matched_calls: count,
     unmatched_calls: count,
     evidence_pairs: count,
@@ -64,6 +89,28 @@ const schema = z
       s.matched_calls > 0 !== (s.median_paired_seconds_D_minus_C != null) ||
       s.evidence_pairs > s.matched_calls ||
       s.gained_final_hits + s.lost_final_hits > s.evidence_pairs
+    )
+      return false
+    const x = s.exposure
+    if ((s.protocol === protocol) !== !!x) return false
+    if (
+      x &&
+      (x.added + x.unchanged + x.empty !== s.matched_calls ||
+        x.extended > x.added ||
+        x.no_customer + x.added > s.matched_calls ||
+        x.unknown_roles > s.matched_calls ||
+        x.fallback > Math.min(x.unknown_roles, x.unchanged + x.added) ||
+        x.scored_added > Math.min(s.evidence_pairs, x.added) ||
+        x.added - x.scored_added > s.matched_calls - s.evidence_pairs ||
+        (x.time_ci != null) !== s.matched_calls >= 5 ||
+        Object.keys(x.budgets).length !== budgets.length ||
+        budgets.some(
+          (b) =>
+            !x.budgets[b] ||
+            (x.budgets[b].recall_ci != null) !== s.evidence_pairs >= 5 ||
+            x.budgets[b].recall_ci?.some((v) => Math.abs(v) > 1) ||
+            (x.budgets[b].added_delta != null) !== x.scored_added > 0,
+        ))
     )
       return false
     const paired = s.paired_events_at_heard_seconds
@@ -113,6 +160,16 @@ const schema = z
       )
         return false
       return Object.values(s.arms).every((a) => {
+        if (x) {
+          if (!a.without_marker || a.precision_n == null) return false
+          const absent = Object.values(a.without_marker).reduce((sum, n) => sum + n, 0)
+          if (
+            absent > s.matched_calls ||
+            a.precision_n < Math.max(a.any_hit_n, a.evidence_n - absent) ||
+            a.precision_n > Math.min(a.evidence_n, s.matched_calls - absent)
+          )
+            return false
+        }
         const missed = a.missed_critical_at_heard_seconds?.[b]
         const recall = a.recall_at_heard_seconds[b]
         if (
@@ -133,7 +190,7 @@ const schema = z
           a.matched_trials > 0 === (a.median_seconds != null) &&
           a.any_hit_n > 0 === (a.median_first_correct_seconds != null) &&
           a.evidence_n > 0 === (a.final_hit_rate != null) &&
-          a.evidence_n > 0 === (a.marker_precision != null) &&
+          (x ? a.precision_n! : a.evidence_n) > 0 === (a.marker_precision != null) &&
           (s.evidence_pairs ? recall != null : recall === null) &&
           (s.critical_events ? missed != null && missed <= s.critical_events : missed == null) &&
           (a.reference_violations
@@ -157,8 +214,138 @@ const codes = Object.keys(arms) as Arm[]
 const percent = (x?: number | null) => (x == null ? '—' : (100 * x).toFixed(1) + '%')
 const seconds = (x: number | null) => (x == null ? '—' : x.toFixed(1) + ' s')
 function signed(x: number | null | undefined, unit: string) {
-  return x == null ? '—' : (x > 0 ? '+' : '') + x.toFixed(1) + unit
+  if (x == null) return '—'
+  if (x !== 0 && Math.abs(x) < 0.05) return (x > 0 ? '+' : '') + Number(x.toPrecision(2)) + unit
+  return (x > 0 ? '+' : '') + x.toFixed(1) + unit
 }
+function intervalText(x: [number, number] | null, factor: number, unit: string) {
+  return x
+    ? signed(x[0] * factor, unit) + ' đến ' + signed(x[1] * factor, unit)
+    : 'Cần ít nhất 5 cuộc đủ dữ liệu'
+}
+
+function ExposurePanel({ s, budget }: { s: z.infer<typeof schema>; budget: string }) {
+  const x = s.exposure
+  if (!x || !s.matched_calls) return null
+  const stats = x.budgets[budget]
+  return (
+    <>
+      <section className="lab-block exposure">
+        <div className="lab-row">
+          <h2>D bổ sung gợi ý ở bao nhiêu cuộc?</h2>
+          <span className="lab-tag">Tất cả {s.matched_calls} cuộc đủ bốn lượt</span>
+        </div>
+        <div className="exposure-split">
+          <div>
+            <strong>{percent(x.added / s.matched_calls)}</strong>
+            <p>
+              {x.added}/{s.matched_calls} cuộc có thêm mốc cảm xúc
+            </p>
+          </div>
+          <div>
+            <div className="exposure-bar" aria-hidden="true">
+              {[x.added, x.unchanged, x.empty].map((n, i) => (
+                <i key={i} style={{ flex: n }} />
+              ))}
+            </div>
+            <div className="exposure-key">
+              <span>
+                Thêm mốc <b>{x.added}</b>
+              </span>
+              <span>
+                Cùng từ khóa <b>{x.unchanged}</b>
+              </span>
+              <span>
+                Đều trống <b>{x.empty}</b>
+              </span>
+            </div>
+          </div>
+        </div>
+        <p>
+          Chỉ {x.extended} cuộc có thêm thời lượng gợi ý sau khi gộp đoạn. Một mốc mới có thể nằm trong đoạn
+          cũ.
+        </p>
+        <p>
+          {x.unknown_roles} cuộc có lượt chưa rõ vai, {x.fallback} cuộc có từ khóa ở các lượt này.{' '}
+          {x.no_customer} cuộc không có lượt nào được gán cho khách.
+        </p>
+        {!x.added && (
+          <p className="paired-warning">
+            C và D có cùng gợi ý. Không thể quy chênh lệch quan sát được cho mốc cảm xúc.
+          </p>
+        )}
+      </section>
+      <section className="lab-block">
+        <div className="lab-row">
+          <h2>Chênh lệch D − C và khoảng tin cậy 95%</h2>
+          <span className="lab-tag">{budget} giây âm thanh</span>
+        </div>
+        <div className="lab-cols">
+          <div>
+            <small>Tìm đúng · {s.evidence_pairs} cuộc có mốc chuẩn</small>
+            <strong>{intervalText(stats.recall_ci, 100, ' đpt')}</strong>
+            <p>Chênh lệch tỷ lệ tìm thấy, trung bình theo cuộc</p>
+          </div>
+          <div>
+            <small>Thời gian nộp · {s.matched_calls} cuộc</small>
+            <strong>{intervalText(x.time_ci, 1, ' s')}</strong>
+            <p>Trung vị theo cặp, số dương nghĩa là D lâu hơn</p>
+          </div>
+          <div>
+            <small>Riêng {x.scored_added} cuộc có mốc chuẩn và gợi ý thêm</small>
+            <strong>{signed(stats.added_delta == null ? null : stats.added_delta * 100, ' đpt')}</strong>
+            <p>Chỉ dùng để tìm hiểu nhóm này, không suy rộng cho toàn mẫu.</p>
+          </div>
+        </div>
+        <p>
+          Lấy mẫu lại 2.000 lần theo cuộc, giữ nguyên cặp C/D. Khoảng chứa 0 còn phù hợp với khả năng không có
+          chênh lệch. Mẫu nhỏ hoặc nhiều lượt do cùng người duyệt có thể làm khoảng ước lượng kém tin cậy.
+        </p>
+        <p>
+          Mức nghe được tính sau khi nộp theo số giây ghi âm khác nhau đã phát. Thời gian nộp tính toàn bộ
+          thao tác.
+        </p>
+      </section>
+      <section className="lab-block">
+        <h2>Lượt nộp không có mốc bằng chứng</h2>
+        <div className="lab-table">
+          <table>
+            <thead>
+              <tr>
+                <th>Nhóm</th>
+                <th>Không tìm thấy</th>
+                <th>Chưa rõ vai</th>
+                <th>Khó nghe</th>
+                <th>Tổng</th>
+              </tr>
+            </thead>
+            <tbody>
+              {codes.map((k) => {
+                const a = s.arms[k].without_marker!
+                return (
+                  <tr key={k}>
+                    <th>{k}</th>
+                    <td>{a.not_found}</td>
+                    <td>{a.unclear_role}</td>
+                    <td>{a.unclear_audio}</td>
+                    <td>
+                      {a.not_found + a.unclear_audio + a.unclear_role} / {s.matched_calls}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+        <p>
+          Lượt không có mốc vẫn tính vào thời gian và có 0 sự kiện tìm thấy khi đã có đáp án mốc. Tỷ lệ mốc
+          đúng chỉ tính khi có đánh dấu.
+        </p>
+      </section>
+    </>
+  )
+}
+
 function Results({ summary: s }: { summary: z.infer<typeof schema> }) {
   const [budget, setBudget] = useState('30')
   const delta = s.recall_delta_D_minus_C[budget]
@@ -293,6 +480,7 @@ function Results({ summary: s }: { summary: z.infer<typeof schema> }) {
               )}
             </div>
           )}
+          <ExposurePanel s={s} budget={budget} />
           {events && !!s.reference_events && (
             <div className="lab-block">
               <div className="lab-row">
@@ -401,7 +589,10 @@ function Results({ summary: s }: { summary: z.infer<typeof schema> }) {
                         <th>{k}</th>
                         <td>{seconds(a.median_seconds)}</td>
                         <td>{percent(a.final_hit_rate)}</td>
-                        <td>{percent(a.marker_precision)}</td>
+                        <td>
+                          {percent(a.marker_precision)}
+                          {a.precision_n != null && <small> · {a.precision_n} cuộc</small>}
+                        </td>
                         <td>{seconds(a.median_first_correct_seconds)}</td>
                         <td>{a.evidence_n ? a.any_hit_n + ' / ' + a.evidence_n : '—'}</td>
                         <td>
@@ -416,7 +607,7 @@ function Results({ summary: s }: { summary: z.infer<typeof schema> }) {
               </table>
             </div>
             <p>
-              Tỷ lệ mốc đúng tính trên mọi lần đánh dấu rồi lấy trung bình theo cuộc. Thời gian là trung vị từ
+              Tỷ lệ mốc đúng tính trên lượt có đánh dấu rồi lấy trung bình theo cuộc. Thời gian là trung vị từ
               khi bắt đầu. Cột mốc đúng đầu tiên chỉ tính lượt tìm thấy. Dấu gạch ngang chỉ số đo chưa đủ dữ
               liệu.
             </p>
@@ -449,7 +640,7 @@ export function StudyReport() {
     } catch {
       if (version !== current.current) return
       setErr(
-        'Cần báo cáo JSON v2 của study_summary.py, dung lượng tối đa 2 MB. Kiểm tra phiên bản và nguồn dữ liệu.',
+        'Cần báo cáo JSON v2 hoặc v3 của study_summary.py, dung lượng tối đa 2 MB. Kiểm tra phiên bản và nguồn dữ liệu.',
       )
     }
   }
@@ -477,7 +668,9 @@ export function StudyReport() {
           Đọc tệp ngay trên trình duyệt. Chỉ dùng các cuộc đủ bốn điều kiện, tách riêng từng nguồn. Chạy từ
           thư mục dự án sau khi thu các lượt đo.
         </p>
-        <code>python3 -I scripts/study_summary.py ./trials --gold ./gold.csv &gt; summary.json</code>
+        <code>
+          python3 -I scripts/study_summary.py ./trials --schedule plan.csv --gold ./gold.csv &gt; summary.json
+        </code>
         {err && <p role="alert">{err}</p>}
       </div>
       {report &&

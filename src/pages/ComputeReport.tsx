@@ -29,6 +29,7 @@ function Measured({ r }: { r: Benchmark }) {
           {r.recordings} bản ghi · {numeric(r.audio_seconds)} giây mỗi vòng · {r.repeats} vòng sau lần đầu ·{' '}
           {r.recordings * r.repeats} mẫu mỗi cấu hình.
         </p>
+        {r.order && <p>Thứ tự chạy {r.order.join(' → ')}</p>}
         {groups.map(([key, label]) => (
           <div className="lab-bar compute-bar" key={key}>
             <span>{label}</span>
@@ -82,6 +83,36 @@ function Measured({ r }: { r: Benchmark }) {
               Chi phí giả định tính tiền theo giây máy bận. Máy thuê theo tháng hoặc dùng chung có thể khác.
               Đây là thời gian chạy worker, không phải số giây GPU thực sự bận.
             </p>
+            {r.paired_95 ? (
+              <div className="lab-block">
+                <h2>Khoảng tin cậy 95% theo bản ghi</h2>
+                <p>
+                  Chi phí thời gian thêm SER trên một giờ âm thanh ·{' '}
+                  {r.paired_95.extra_seconds.map((x) => signed(x, 2)).join(' đến ')} giây
+                </p>
+                {costs.extra != null && (
+                  <p>
+                    Chi phí máy tăng thêm ·{' '}
+                    {r.paired_95.extra_seconds
+                      .map((x) => signed((x * Number(price)) / 3600, 0))
+                      .join(' đến ')}{' '}
+                    ₫
+                  </p>
+                )}
+                {r.paired_95.saving_pct && (
+                  <p>
+                    Giảm thời gian so với mã hóa lại ·{' '}
+                    {r.paired_95.saving_pct.map((x) => signed(x, 2)).join(' đến ')}%
+                  </p>
+                )}
+                <p>
+                  Lấy mẫu lại 2.000 lần theo bản ghi, giữ chung các lần lặp. Khoảng chứa 0 chưa cho thấy chiều
+                  thay đổi rõ. Chưa tính biến thiên do tải máy hoặc thứ tự chạy.
+                </p>
+              </div>
+            ) : (
+              <p>Cần bản đo mới với ít nhất 5 bản ghi riêng biệt để hiển thị khoảng tin cậy.</p>
+            )}
           </>
         )}
       </div>
@@ -98,7 +129,8 @@ function Measured({ r }: { r: Benchmark }) {
                 <th>ASR (ms)</th>
                 <th>SER (ms)</th>
                 <th>RTF</th>
-                <th>VRAM (MiB)</th>
+                <th>Đã cấp (MiB)</th>
+                <th>Đã giữ (MiB)</th>
               </tr>
             </thead>
             <tbody>
@@ -114,6 +146,7 @@ function Measured({ r }: { r: Benchmark }) {
                     <td>{numeric(p.ser_ms, 2)}</td>
                     <td>{numeric(p.rtf, 5)}</td>
                     <td>{numeric(p.peak_mib)}</td>
+                    <td>{numeric(p.reserved_mib ?? null)}</td>
                   </tr>
                 )
               })}
@@ -122,7 +155,8 @@ function Measured({ r }: { r: Benchmark }) {
         </div>
         <p>
           Lần đầu dùng bản ghi thứ nhất trong tiến trình mới. Các cột còn lại tính trên các lần sau. ASR và
-          SER là trung vị theo bước. VRAM là mức cấp phát đỉnh của PyTorch trong tiến trình đo.
+          SER là trung vị theo bước. Hai cột VRAM là bộ nhớ đỉnh PyTorch cấp cho tensor và tổng bộ nhớ bộ cấp
+          phát giữ trong tiến trình đo. Dấu gạch ngang chỉ dữ liệu chưa có.
         </p>
         {r.mode === 'real' && (
           <p>

@@ -1,3 +1,4 @@
+import './studio-theme.css'
 import { useAuth } from '@/components/auth/AuthProvider'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
@@ -89,7 +90,7 @@ export function AppShell({ children }: AppShellProps) {
     (path === '/calls' && (location.pathname === '/' || location.pathname.startsWith('/calls/')))
 
   const renderSidebarBody = (onNavigate?: () => void) => (
-    <div className="flex h-full min-h-0 flex-col overflow-y-auto bg-slate-950 text-slate-100">
+    <div className="studio-rail flex h-full min-h-0 flex-col overflow-y-auto bg-slate-950 text-slate-100">
       {/* Brand */}
       <div className={`flex h-14 shrink-0 items-center gap-2.5 border-b border-slate-800/80 px-4 ${onNavigate ? 'pr-12' : ''}`}>
         <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-teal-300/10 text-teal-200">
@@ -172,7 +173,7 @@ export function AppShell({ children }: AppShellProps) {
 
   return (
     <DialogPrimitive.Root open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
-      <div className="flex min-h-screen bg-background text-foreground">
+      <div className="studio-space flex min-h-screen bg-background text-foreground">
         <a href="#studio-main" className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-[60] focus:rounded-md focus:bg-card focus:p-3 focus:text-slate-100">Bỏ qua điều hướng</a>
         {/* Desktop Studio Sidebar */}
         <aside className="sticky top-0 hidden h-screen w-60 flex-shrink-0 border-r border-slate-800 md:block">

@@ -30,7 +30,7 @@ const groups = [
   { key: 'customerEmotion', label: 'Kết hợp sau QA' },
   { key: 'humanCustomerEmotion', label: 'Chỉ lượt QA chấm' },
 ] as const
-const tile = 'rounded-xl border bg-card p-4'
+const tile = 'min-w-0 rounded-xl border bg-card p-4'
 function Kpi({ label, value, detail }: { label: string; value: string | number; detail?: string }) {
   return (
     <div className={tile}>
@@ -65,10 +65,11 @@ export function AnalyticsPage() {
   }
   return (
     <div className="space-y-4">
-      <div>
+      <div className="analytics-heading">
+        <span className="eyebrow">ISEmoTalk · Tổng quan</span>
         <h1 className="text-2xl font-semibold">Phân tích & độ tin cậy</h1>
         <p className="text-sm text-slate-400">
-          Dữ liệu đã lưu trên máy chủ. Không phải đánh giá accuracy trên tập TEST.
+          Thống kê trên dữ liệu đã lưu. Độ chính xác cần được đo riêng trên tập kiểm thử.
         </p>
       </div>
       <form
@@ -245,7 +246,7 @@ function AnalyticsBody({
           </p>
         </section>
       )}
-      <div className="grid gap-4 xl:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
         <section className={tile}>
           <h2 className="font-semibold">Cảm xúc khách hàng · số lượt</h2>
           <div className="my-3 flex flex-wrap gap-1">
@@ -277,7 +278,7 @@ function AnalyticsBody({
                   itemStyle={{ color: '#f1f5f9' }}
                   cursor={{ fill: 'rgba(148,163,184,0.08)' }}
                 />
-                <Bar dataKey="count" name="Lượt thoại" fill="#2563eb" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="count" name="Lượt thoại" fill="#77d7c5" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -360,7 +361,7 @@ function AnalyticsBody({
         Khớp nhãn loại trừ {quality.editedInputReviews} lượt đã sửa đầu vào; không phải unbiased accuracy. Tỷ
         lệ xác nhận khác tỷ lệ khớp nhãn.
       </p>
-      <div className="grid gap-4 xl:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
         <section className={tile}>
           <h2 className="font-semibold">
             Ưu tiên nghiệp vụ ({d.attention.length}/{d.attentionTotal})

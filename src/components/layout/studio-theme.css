@@ -1,0 +1,309 @@
+/* Shared Studio surfaces. Semantic emotion and severity colours stay local to the data. */
+.studio-space {
+  --background: 208 64% 7%;
+  --card: 205 53% 12%;
+  --border: 201 32% 23%;
+  --harbor: #071725;
+  --ink: #fff8e9;
+  --mint: #a8f1df;
+  --line: #bce3f524;
+  --panel: #0d2434;
+  --soft: #b6cdd8;
+  background: radial-gradient(ellipse at 75% 0, #10324688, transparent 50rem), var(--harbor);
+}
+.studio-rail {
+  background: linear-gradient(176deg, #0b2a3b, #071824 18rem, #071421);
+}
+.studio-rail > div:first-child {
+  height: 76px;
+  border-color: #bce3f52b;
+}
+.studio-rail > div:first-child .text-white {
+  font-size: 18px;
+  color: #fff8e9;
+}
+.studio-rail > div:first-child .text-slate-400 {
+  color: #b6cdd8;
+}
+.studio-rail nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.studio-rail nav a {
+  color: #bcd1dc;
+  padding-block: 12px;
+  border: 1px solid transparent;
+  line-height: 1.4;
+}
+.studio-rail nav a svg {
+  color: #90b0bf;
+  flex-shrink: 0;
+}
+.studio-rail nav a:hover {
+  background: #123243;
+}
+.studio-rail nav [aria-current='page'] {
+  background: #163e49;
+  color: #c7ffef;
+  border-color: #a8f1df38;
+}
+.studio-rail nav [aria-current='page'] svg {
+  color: #8fe7cf;
+}
+.studio-rail nav a:nth-child(3) {
+  margin-top: 20px;
+  position: relative;
+}
+.studio-rail nav a:nth-child(3)::before {
+  content: '';
+  position: absolute;
+  inset: -11px 8px auto;
+  height: 1px;
+  background: #bce3f51c;
+}
+.studio-rail nav a:last-child {
+  margin-top: auto;
+  color: #ffe1ca;
+}
+.studio-rail nav a:last-child svg {
+  color: #ffbf95;
+}
+.studio-space #studio-main :is(.call-inbox > header, .analytics-heading, .lab > header, .is-study > header) {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: #0b2435;
+  border: 1px solid #bce3f529;
+  border-radius: 20px;
+  padding: clamp(19px, 2.1vw, 30px);
+  color: var(--ink);
+}
+.studio-space :is(.call-inbox > header, .analytics-heading, .lab > header, .is-study > header)::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    linear-gradient(95deg, #0b293bf7 2%, #092333dc 37%, #041b3066 80%, #03172567),
+    linear-gradient(0deg, #0614218a, transparent 44%),
+    url('../../assets/saigon-call.webp') 50% 98% / 166% auto no-repeat;
+}
+.studio-space #studio-main :is(.lab > header, .is-study > header)::before {
+  background-image:
+    linear-gradient(95deg, #0b293b 4%, #092333ea 48%, #03172540),
+    linear-gradient(0deg, #051625ef, transparent 50%, #051625a6), url('../../assets/saigon-call.webp');
+}
+.studio-space
+  #studio-main
+  :is(.call-inbox > header, .analytics-heading, .lab > header, .is-study > header)
+  h1 {
+  font: 550 clamp(27px, 2.55vw, 40px)/1.26 var(--font-display);
+  letter-spacing: -0.035em;
+  margin: 0.25em 0;
+  color: var(--ink);
+  text-wrap: balance;
+}
+.studio-space
+  #studio-main
+  :is(.call-inbox > header, .analytics-heading, .lab > header, .is-study > header)
+  p {
+  max-width: 56ch;
+  color: #d1e1eb;
+  text-wrap: pretty;
+}
+.studio-space .lab > header {
+  margin-bottom: 18px;
+}
+.studio-space .lab-switch {
+  width: fit-content;
+  border-radius: 14px;
+  background: #041725c9;
+  border: 1px solid var(--line);
+  gap: 3px;
+  padding: 4px;
+}
+.studio-space .lab-switch button {
+  padding: 10px 14px;
+  font-size: 13px;
+  border: 0;
+  border-radius: 10px;
+  color: #bdd5de;
+}
+.studio-space .lab-switch button[aria-pressed='true'] {
+  background: #a8f1df;
+  color: #0a2a31;
+}
+.studio-space :is(.lab-block, .lab-cols > div, .is-study form, .is-study section) {
+  background: var(--panel);
+  border-color: var(--line);
+}
+.studio-space .lab-block .lab-cols > div {
+  background: #071c2b;
+}
+.studio-space :is(.lab-block h2, .is-study h2, .studio-heading h1) {
+  color: var(--ink);
+}
+.studio-space :is(.lab p, .is-study p:not([role='alert'])) {
+  color: var(--soft);
+}
+.studio-space .lab .paired-warning {
+  color: #ffdbbc;
+}
+.studio-space .is-study .study-plan {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: 22px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+.studio-space .study-plan :is(label, input, select, button) {
+  margin: 0;
+  max-width: 100%;
+  min-width: 0;
+}
+.studio-space .study-plan label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  max-width: 100%;
+}
+.studio-space .study-plan select {
+  width: auto;
+  flex: 1;
+  min-width: min(180px, 100%);
+}
+.studio-space .study-plan input[type='file'] {
+  max-width: 100%;
+  width: auto;
+  font-size: 12px;
+}
+.studio-space .study-plan input::file-selector-button {
+  margin-right: 12px;
+  color: var(--mint);
+}
+.studio-space .assigned button[aria-pressed='false'] {
+  display: none;
+}
+.studio-space .assigned button[aria-pressed='true'] {
+  opacity: 1;
+  grid-column: 1/-1;
+  cursor: default;
+}
+.studio-space .study-absence {
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: #102e3e;
+  color: #ffdec5;
+}
+.studio-space .is-study.measuring > header {
+  display: none;
+}
+.studio-space .studio-heading {
+  background: linear-gradient(120deg, #103847, #0c2337);
+  border-color: var(--line);
+}
+.studio-space .call-inbox header button.bg-blue-600 {
+  background: var(--mint);
+  color: #092431;
+}
+.studio-space .call-inbox header button.bg-blue-600:hover {
+  background: #c5ffef;
+}
+.studio-space .call-inbox tbody tr:hover {
+  background: #103244;
+}
+.studio-space .call-inbox table thead {
+  background: #153242;
+}
+.studio-space .call-inbox [aria-label='Tổng quan toàn bộ dữ liệu'] .bg-card {
+  background: linear-gradient(142deg, #133345, #0c2434);
+  border-color: var(--line);
+}
+.studio-space .call-inbox .bg-card {
+  border-color: var(--line);
+}
+.studio-space .call-inbox .text-slate-400 {
+  color: #aac2d1;
+}
+.studio-space .lab .exposure {
+  border-color: #a8f1df4a;
+  background: linear-gradient(135deg, #0d3440, #0b2233);
+}
+.studio-space .lab .lab-note {
+  color: #ffdabd;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .studio-space :is(.lab-block, .is-study form, .is-study section, .call-inbox > header, .analytics-heading) {
+    animation: studio-enter 0.32s ease-out both;
+  }
+  .studio-space .lab-bar i,
+  .studio-space .exposure-bar i {
+    transition:
+      width 0.32s ease,
+      flex 0.32s ease;
+  }
+  .studio-rail nav a,
+  .studio-space .lab-switch button {
+    transition:
+      color 0.2s,
+      background-color 0.2s;
+  }
+  .studio-rail nav a:hover svg {
+    transform: translateX(2px);
+  }
+  .studio-rail nav svg {
+    transition: transform 0.21s ease;
+  }
+}
+@keyframes studio-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (max-width: 730px) {
+  .studio-space .lab-switch {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .studio-space .lab-switch button {
+    font-size: 12px;
+    line-height: 1.45;
+    flex-direction: column;
+    justify-content: center;
+    height: 100%;
+    gap: 6px;
+    padding: 9px 3px;
+  }
+  .studio-space
+    #studio-main
+    :is(.call-inbox > header, .analytics-heading, .lab > header, .is-study > header) {
+    padding: 17px;
+  }
+  .studio-space
+    #studio-main
+    :is(.call-inbox > header, .analytics-heading, .lab > header, .is-study > header)::before {
+    background-image: linear-gradient(0deg, #071d2eca, #07243ad9), url('../../assets/saigon-call.webp');
+    background-size:
+      cover,
+      180% auto;
+    background-position:
+      center,
+      bottom center;
+  }
+  .studio-space .lab-switch span {
+    min-width: 0;
+  }
+  .studio-space .lab > header small {
+    letter-spacing: 0.06em;
+  }
+}

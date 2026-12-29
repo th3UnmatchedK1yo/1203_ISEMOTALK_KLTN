@@ -295,6 +295,14 @@ export function LandingPage({
   return (
     <main className={'isemo-home' + (paused ? ' is-still' : '')} id="home">
       <div className="story-hero">
+        <div className="river-lights" aria-hidden="true">
+          {[12, 22, 28, 32, 38, 52, 58, 65, 70, 82, 86].map((x, i) => (
+            <i
+              key={x}
+              style={{ left: x + '%', bottom: ((i * 23) % 83) + '%', animationDelay: -i * 0.74 + 's' }}
+            />
+          ))}
+        </div>
         <header>
           <a href="#home" className="story-logo">
             <AudioLines aria-hidden="true" size={28} />
