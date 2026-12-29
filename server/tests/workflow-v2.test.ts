@@ -245,3 +245,22 @@ it('isolates the extra SER cue for D on the same original call without running t
   expect(d.snapshot).toMatch(/^[a-f0-9]{64}$/)
   expect(c.snapshot).toBe(d.snapshot)
 })
+
+it('v3 gives C and D the same neutral fallback and keeps v2 frozen', async () => {
+  setup()
+  t.db.prepare("UPDATE calls SET audio_file='Q/a.wav' WHERE id='Q'").run()
+  const read = async (arm: string, v = 3) => (await t.api.get('/api/study/Q?v=' + v + '&arm=' + arm)).body
+  const c = await read('C')
+  expect(c.protocol).toEqual('isemotalk.trial.v3')
+  expect(c.cues).toHaveLength(3)
+  expect(c.cues[0]).toMatchObject({ id: 'u0001', source: 'text', reason: expect.stringContaining('chưa xác định') })
+  expect((await read('D')).cues).toEqual(c.cues)
+  for(const k of ['A','B']) {
+    const packet = await read(k)
+    expect(packet.cues).toEqual([])
+    expect(packet.snapshot).toBe(c.snapshot)
+  }
+  const old = await read('D',2)
+  expect(old.cues).toHaveLength(2)
+  expect(old.snapshot).not.toBe(c.snapshot)
+})

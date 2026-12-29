@@ -19,6 +19,8 @@ Mở **So sánh phương pháp → Chi phí xử lý** và chọn `benchmark.jso
 
 ## Đo worker thực trên máy được phân bổ
 
+Xem [lệnh chạy hai thứ tự, kiểm tra CUDA và khoảng tin cậy](qa-ftisu.md#5-đo-gpu-trên-ftisu).
+
 Dùng bản ghi được phép xử lý và đặt lịch riêng. Công cụ tạo thêm tiến trình có thể nạp mô hình, không đi qua hạn mức web hoặc hàng đợi của worker trực tuyến. Không chạy nếu GPU dùng chung chưa được phân bổ đủ tài nguyên. Không khởi động lại dịch vụ đang chạy. Không dùng bản ghi TEST, dữ liệu khách hàng chưa được phép hoặc khóa trong lệnh.
 
 Dùng Python 3.12 từ môi trường đã xác minh, với biến môi trường như khi chạy worker thực. Cần bộ trọng số và Java/VnCoreNLP cục bộ, `ISEMO_MODE=real`, `ISEMO_ASR=phowhisper_shared`, `ISEMO_ASR_MODEL=vinai/PhoWhisper-base`, `ISEMO_ASR_DEVICE=cuda` hoặc `cpu`, `ISEMO_SER=checkpoint`, `ISEMO_SER_FACTORY=app.adapters.ra_alser_v2_2:load_ra_alser_v2_2`, `ISEMO_SER_CONFIG` trỏ tới `backbone_manifest.json`, thiết lập kiểm tra bundle và cấu hình tách người nói của bản đã duyệt. Không bật chế độ bỏ qua xác minh. Nếu dùng `ISEMO_ALLOW_PATH_ENDPOINTS=0`, giữ cách nạp khóa cục bộ của worker. Chương trình không gọi HTTP tới worker hay tự tải mô hình.

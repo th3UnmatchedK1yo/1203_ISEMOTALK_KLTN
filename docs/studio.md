@@ -1,5 +1,7 @@
 # Sử dụng Studio
 
+Xem [quy trình FTISU v3](qa-ftisu.md) để lập lịch, đối chiếu đáp án, đọc kết quả và đo GPU.
+
 ## Xem thử không cần tài khoản
 
 Mở `/intro` hoặc chọn **Xem hướng dẫn** trong Studio. Trang `/` vẫn đưa người đã đăng nhập đến hàng đợi. Bản hướng dẫn dùng một cuộc gọi hư cấu, không tải bản ghi, truy vấn danh sách cuộc gọi hay khởi động worker.
@@ -39,7 +41,7 @@ Mục tiêu là kiểm tra giá trị bổ sung của gợi ý cảm xúc cho ng
 | C | B cùng gợi ý từ khóa và cam kết |
 | D | C cùng gợi ý chuyển xấu và tiêu cực kéo dài |
 
-D − C đo tác động tăng thêm của gợi ý cảm xúc. D − A gộp nhiều thay đổi. A và B không có đoạn tự động. C và D có cùng cách sắp theo thời gian, đệm một giây hai bên và gộp khoảng giao nhau. Khi trùng lượt, ưu tiên lý do từ khóa. Không dùng nhãn, lời sửa, cờ hay nhận xét của QA. API yêu cầu v=2 để tránh hiểu nhầm C cũ. Tệp v1 đọc bằng CLI riêng trong thư mục khác, C lúc đó bao gồm cả cảm xúc.
+D − C đo tác động tăng thêm của gợi ý cảm xúc. D − A gộp nhiều thay đổi. A và B không có đoạn tự động. C và D có cùng cách sắp theo thời gian, đệm một giây hai bên và gộp khoảng giao nhau. Khi trùng lượt, ưu tiên lý do từ khóa. Không dùng nhãn, lời sửa, cờ hay nhận xét của QA. Giao diện mới dùng v=3. Với lượt chưa rõ vai, C và D đều tìm từ khóa trung tính, giữ nguyên vai chưa xác định. Chỉ D bổ sung gợi ý cảm xúc trên lượt khách đã gán vai. API v=2 vẫn dùng quy tắc cũ. Tách riêng các đợt v2 và v3. Đọc tệp v1 trong thư mục riêng bằng CLI, C lúc đó bao gồm cả cảm xúc.
 
 ### Chuẩn bị
 
@@ -54,7 +56,7 @@ python3 -I scripts/study_schedule.py calls.txt R01 R02 R03 R04 --seed 1203 > pla
 ### Thu thập
 
 - Mở **Thử nghiệm QA** tại `/study`, nhập mã và chọn điều kiện theo lịch. Sau khi tải ghi âm, bấm bắt đầu. Không mở Studio, kết quả hay bản đối chiếu trước khi hoàn tất. Việc phân công được kiểm tra sau khi thu, ứng dụng không khóa đường dẫn hoặc làm mù người tham gia.
-- Nghe rồi đánh dấu từng đoạn có căn cứ. Chỉ mốc thuộc vùng đã phát mới hợp lệ. Mốc cuối là bằng chứng chính. Thời gian thao tác gồm dừng, đổi tab và chờ phát. Ngân sách nghe dùng hợp các khoảng ghi âm đã phát, nghe lại không cộng thêm. Giá trị này không đo sự chú ý.
+- Nghe rồi đánh dấu từng đoạn có căn cứ. Ở v3, nếu không có mốc nào hãy chọn lý do. Lượt này vẫn vào mẫu, tính là không tìm thấy sự kiện nào khi có mốc chuẩn và không tính vào độ chính xác trên mốc đã đặt. Chỉ mốc thuộc vùng đã phát mới hợp lệ. Mốc cuối là bằng chứng chính. Thời gian thao tác gồm dừng, đổi tab và chờ phát. Ngân sách nghe dùng hợp các khoảng ghi âm đã phát, nghe lại không cộng thêm. Giá trị này không đo sự chú ý.
 - Hoàn thành bảy mục, tải từng trial-*.json vào thư mục trials. Tệp có mã người, mã cuộc, dấu nhận dạng đầu vào, lịch sử mốc và đáp án nhưng không chứa transcript hay audio. Dấu nhận dạng kiểm tra phiên bản giao thức, mã cuộc, nguồn, thời lượng, lượt, lời, vai và dự đoán gốc. Không so byte audio hoặc chống sửa tay. Không commit tệp đo, đáp án, lịch hoặc bản ghi.
 
 ### Chấm bằng chứng
@@ -84,7 +86,7 @@ python3 -I scripts/study_summary.py ./trials --schedule plan.csv --gold gold.csv
 
 ### Kiểm tra trường hợp kết quả trung bình che mất sai sót
 
-Mục **Thêm cảm xúc có làm mất bằng chứng?** dùng `paired_calls_at_heard_seconds` trong báo cáo mới. Ở từng mức nghe, một cuộc đủ bốn lượt và có đáp án thời gian được xếp một lần theo số sự kiện đúng mà D tìm được so với C. Bằng số lượng vẫn có thể khác sự kiện. Nếu một cuộc vừa mất một sự kiện quan trọng vừa tìm thêm một sự kiện quan trọng khác, cả hai chiều đều được ghi nhận. Khi thiếu nhãn quan trọng, giao diện báo chưa đủ căn cứ. Tạo lại báo cáo từ các lượt gốc để có phần này nếu đang dùng JSON v2 cũ.
+Mục **Thêm cảm xúc có làm mất bằng chứng?** dùng `paired_calls_at_heard_seconds` trong báo cáo mới. Ở từng mức nghe, một cuộc đủ bốn lượt và có đáp án thời gian được xếp một lần theo số sự kiện đúng mà D tìm được so với C. Bằng số lượng vẫn có thể khác sự kiện. Nếu một cuộc vừa mất một sự kiện quan trọng vừa tìm thêm một sự kiện quan trọng khác, cả hai chiều đều được ghi nhận. Khi thiếu nhãn quan trọng, giao diện báo chưa đủ căn cứ. Có thể tạo lại thống kê theo cặp từ các lượt v2 gốc. Để đo tỷ lệ D bổ sung gợi ý và lượt không có mốc cần thu lượt mới bằng v3.
 
 Ví dụ kiểm tra bằng dữ liệu giả định, sự kiện 1 và 2 quan trọng. C tìm sự kiện 1, D tìm sự kiện 2 và 4. D tìm nhiều hơn nhưng mất sự kiện 1, dù tổng số sự kiện quan trọng tìm được vẫn bằng nhau. Xem thêm tỷ lệ khớp đáp án về quy trình, cảm xúc và kết quả cuối cuộc. Các tỷ lệ này dùng phiếu đã nộp có đáp án, kể cả khi chưa có mốc thời gian chuẩn. Không suy ra quan hệ nhân quả từ một cuộc hoặc một nhóm người duyệt.
 

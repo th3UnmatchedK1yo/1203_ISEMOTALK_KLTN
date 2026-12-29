@@ -11,12 +11,20 @@ const profile = z
     ser_ms: metric.nullable(),
     rtf: metric.positive(),
     peak_mib: metric.nullable(),
+    reserved_mib: metric.positive().nullable().optional(),
   })
   .refine((v) => v.p95_ms >= v.median_ms)
 
+const range = z.tuple([z.number(), z.number()]).refine(([lo, hi]) => lo <= hi)
 export const benchmarkSchema = z
   .object({
     schema: z.literal('isemotalk.benchmark.v1'),
+    order: z
+      .array(z.enum(['asr', 'shared', 'reencode']))
+      .length(3)
+      .refine((a) => new Set(a).size === 3)
+      .optional(),
+    paired_95: z.object({ extra_seconds: range, saving_pct: range.nullable() }).nullable().optional(),
     mode: z.enum(['mock', 'real']),
     device: z.enum(['cpu', 'cuda']),
     hardware: z.string().min(1).max(128),
@@ -35,11 +43,15 @@ export const benchmarkSchema = z
       (v.mode === 'mock'
         ? v.device === 'cpu' && !v.bundle_sha256 && v.diarization === 'mock'
         : !!v.bundle_sha256 && v.diarization !== 'mock') &&
+      (!v.paired_95 ||
+        (v.mode === 'real' && v.recordings >= 5 && v.same_outputs === (v.paired_95.saving_pct != null))) &&
       v.profiles.asr.ser_ms === null &&
       v.profiles.shared.ser_ms != null &&
       v.profiles.reencode.ser_ms != null &&
       Object.values(v.profiles).every((p) =>
-        v.device === 'cpu' ? p.peak_mib == null : p.peak_mib != null && p.peak_mib > 0,
+        v.device === 'cpu'
+          ? p.peak_mib == null && p.reserved_mib == null
+          : p.peak_mib != null && p.peak_mib > 0 && (p.reserved_mib == null || p.reserved_mib >= p.peak_mib),
       ),
   )
 

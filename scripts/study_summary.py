@@ -6,6 +6,8 @@ import csv
 import json
 import math
 import re
+import random
+import os
 import statistics
 from collections import defaultdict
 from pathlib import Path
@@ -25,6 +27,8 @@ def check(ok, message):
 
 V1 = "isemotalk.trial.v1"
 V2 = "isemotalk.trial.v2"
+V3 = "isemotalk.trial.v3"
+REASONS = ("not_found", "unclear_role", "unclear_audio")
 BUDGETS = (5, 10, 15, 30, 60, 120, 300)
 
 
@@ -32,10 +36,104 @@ def number(x):
     return type(x) in (int, float) and math.isfinite(x) and x >= 0
 
 
+def validate_exposure(row):
+    x = row["exposure"]
+    if row["arm"] in "AB":
+        check(x is None, "Unexpected assistance in A/B")
+        return
+    check(isinstance(x, dict), "Missing cue counts")
+    keys = ("turns", "unknown", "customers", "text", "unassigned_text", "emotion")
+    check(all(type(x[k]) is int and x[k] >= 0 for k in keys), "Invalid cue count")
+    check(
+        x["turns"] > 0
+        and x["unknown"] + x["customers"] <= x["turns"]
+        and x["unassigned_text"] <= min(x["unknown"], x["text"])
+        and x["text"] - x["unassigned_text"] + x["emotion"] <= x["turns"] - x["unknown"]
+        and x["emotion"] <= x["customers"]
+        and (row["arm"] == "D" or x["emotion"] == 0)
+        and number(x["extra_seconds"])
+        and x["extra_seconds"] <= row["duration"] + 0.02
+        and (x["emotion"] or not x["extra_seconds"]),
+        "Inconsistent exposure",
+    )
+
+
+def interval95(values, estimator=statistics.mean):
+    # Resample the D-C differences of whole calls, never their markers or individual arms.
+    if len(values) < 5:
+        return None
+    rng = random.Random(1203)
+    draws = sorted(estimator(rng.choices(values, k=len(values))) for _ in range(2000))
+    return [round(draws[i], 5) for i in (49, 1949)]
+
+
+def exposed(group):
+    c = group["C"][0]["exposure"]
+    d = group["D"][0]["exposure"]
+    check(
+        all(c[k] == d[k] for k in ("turns", "unknown", "customers", "text", "unassigned_text")),
+        "C and D have different role or keyword counts",
+    )
+    return d
+
+
+def diagnostics(groups, scored_groups, pairs):
+    counts = [exposed(group) for group in groups]
+    scored = [exposed(group) for group in scored_groups]
+    times = [g["D"][0]["seconds"] - g["C"][0]["seconds"] for g in groups]
+    by_budget = {}
+    for b in map(str, BUDGETS):
+        diffs = [d["recall"][b] - c["recall"][b] for c, d in pairs]
+        subset = [v for v, x in zip(diffs, scored, strict=True) if x["emotion"]]
+        by_budget[b] = dict(
+            recall_ci=interval95(diffs),
+            added_delta=round(statistics.mean(subset), 4) if subset else None,
+        )
+    return dict(
+        added=sum(x["emotion"] > 0 for x in counts),
+        extended=sum(x["extra_seconds"] > 0 for x in counts),
+        unchanged=sum(x["text"] > 0 and not x["emotion"] for x in counts),
+        empty=sum(not x["text"] and not x["emotion"] for x in counts),
+        unknown_roles=sum(x["unknown"] > 0 for x in counts),
+        no_customer=sum(not x["customers"] for x in counts),
+        fallback=sum(x["unassigned_text"] > 0 for x in counts),
+        scored_added=sum(x["emotion"] > 0 for x in scored),
+        time_ci=interval95(times, statistics.median),
+        budgets=by_budget,
+    )
+
+
+def case_rows(groups, observations, cohort):
+    for group, observed in zip(groups, observations, strict=True):
+        x = exposed(group)
+        c, d = observed["C"], observed["D"]
+        for b in map(str, BUDGETS):
+            before, after = c["found"][b], d["found"][b]
+            yield dict(
+                callId=group["C"][0]["callId"],
+                source=cohort,
+                heard_budget=b,
+                unknown_turns=x["unknown"],
+                text=x["text"],
+                emotion=x["emotion"],
+                extra_seconds=x["extra_seconds"],
+                c_no_mark=group["C"][0]["noEvidence"],
+                d_no_mark=group["D"][0]["noEvidence"],
+                gained=len(after - before),
+                lost=len(before - after),
+                both_missed=c["event_count"] - len(before | after),
+                critical_total=len(c["critical"]),
+                critical_lost=";".join(str(i + 1) for i in sorted((before - after) & c["critical"])),
+                critical_gained=";".join(str(i + 1) for i in sorted((after - before) & c["critical"])),
+                critical_missed_both=";".join(str(i + 1) for i in sorted(c["critical"] - before - after)),
+                seconds_D_minus_C=round(group["D"][0]["seconds"] - group["C"][0]["seconds"], 3),
+            )
+
+
 def validate(row):
     schema = row["schema"]
     check(
-        schema in (V1, V2) and row["arm"] in tuple("ABC" if schema == V1 else "ABCD"),
+        schema in (V1, V2, V3) and row["arm"] in tuple("ABC" if schema == V1 else "ABCD"),
         "Unknown condition or format",
     )
     check(
@@ -44,20 +142,40 @@ def validate(row):
         "Use coded identifiers",
     )
     check(row["provenance"] in ("real", "mock", "imported", None), "Unknown provenance")
-    for k in ("seconds", "firstMarkerSeconds", "heardSeconds", "duration", "evidenceAt"):
+    absent = schema == V3 and row["noEvidence"] is not None
+    if schema == V3:
+        validate_exposure(row)
+        check(not row["callId"].startswith("-"), "Invalid call code")
+        check(re.fullmatch(r"[0-9a-f]{64}", row["snapshot"]), "Invalid input fingerprint")
+        if absent:
+            check(
+                row["noEvidence"] in REASONS
+                and row["markers"] == []
+                and row["evidenceAt"] is None
+                and row["firstMarkerSeconds"] is None,
+                "Invalid no-evidence trial",
+            )
+    for k in ("seconds", "heardSeconds", "duration") + (
+        () if absent else ("firstMarkerSeconds", "evidenceAt")
+    ):
         x = row[k]
         check(type(x) in (int, float) and math.isfinite(x) and x >= 0, "Invalid " + k)
     check(
         0 < row["duration"]
         and row["heardSeconds"] <= row["duration"] + 0.02
-        and row["evidenceAt"] <= row["duration"] + 0.02,
+        and (absent or row["evidenceAt"] <= row["duration"] + 0.02),
         "Audio timeline mismatch",
     )
-    check(row["arm"] != "A" or row["heardSeconds"] > 0, "Audio-only trial requires playback")
-    check(row["seconds"] > 0 and row["firstMarkerSeconds"] <= row["seconds"] + 0.02, "Timing mismatch")
+    check((schema != V3 and row["arm"] != "A") or row["heardSeconds"] > 0, "Trial requires playback")
+    check(
+        row["seconds"] > 0 and (absent or row["firstMarkerSeconds"] <= row["seconds"] + 0.02),
+        "Timing mismatch",
+    )
     check(all(row["answers"][k] in allowed for k, allowed in FIELDS.items()), "Invalid verdict")
 
-    if schema == V2:
+    if absent:
+        return
+    if schema in (V2, V3):
         check(re.fullmatch(r"[0-9a-f]{64}", row["snapshot"]), "Invalid input fingerprint")
         history = row["markers"]
         check(isinstance(history, list) and history, "Missing markers")
@@ -151,8 +269,10 @@ def measure(row, windows, critical=frozenset()):
         event_count=len(windows),
         critical=critical,
         found=found,
-        final_hit=event(row["evidenceAt"]) is not None,
-        marker_precision=sum(event(m["at"]) is not None for m in row["markers"]) / len(row["markers"]),
+        final_hit=row["evidenceAt"] is not None and event(row["evidenceAt"]) is not None,
+        marker_precision=sum(event(m["at"]) is not None for m in row["markers"]) / len(row["markers"])
+        if row["markers"]
+        else None,
         first_correct=next((m["elapsed"] for m in hits.values()), None),
         recall={b: len(events) / len(windows) for b, events in found.items()},
     )
@@ -160,6 +280,7 @@ def measure(row, windows, critical=frozenset()):
 
 def evidence_stats(scored):
     first = [x["first_correct"] for x in scored if x["first_correct"] is not None]
+    precision = [x["marker_precision"] for x in scored if x["marker_precision"] is not None]
     critical_n = sum(len(x["critical"]) for x in scored)
     return dict(
         missed_critical_at_heard_seconds={
@@ -169,7 +290,8 @@ def evidence_stats(scored):
         evidence_n=len(scored),
         any_hit_n=len(first),
         final_hit_rate=round(statistics.mean(x["final_hit"] for x in scored), 4) if scored else None,
-        marker_precision=round(statistics.mean(x["marker_precision"] for x in scored), 4) if scored else None,
+        marker_precision=round(statistics.mean(precision), 4) if precision else None,
+        precision_n=len(precision),
         median_first_correct_seconds=mid(first),
         recall_at_heard_seconds={
             str(b): round(statistics.mean(x["recall"][str(b)] for x in scored), 4) if scored else None
@@ -212,7 +334,7 @@ def verify_schedule(rows, path):
         len(plan) == len(set(plan)) and sorted(plan) == sorted(observed),
         "Missing, duplicated or unassigned trials. Compare files with the schedule.",
     )
-    if rows and rows[0].get("schema") == V2:
+    if rows and rows[0].get("schema") in (V2, V3):
         assignments = defaultdict(list)
         for call, rater, arm in plan:
             assignments[call].append((rater, arm))
@@ -225,10 +347,10 @@ def verify_schedule(rows, path):
         )
 
 
-def summarize(rows, refs):
+def summarize(rows, refs, cases=None):
     check(len({r["schema"] for r in rows}) == 1, "Use a separate directory for each protocol")
     schema = rows[0]["schema"]
-    arms_order = "ABCD" if schema == V2 else "ABC"
+    arms_order = "ABCD" if schema in (V2, V3) else "ABC"
     seen = set()
     grouped = defaultdict(list)
     inputs = {}
@@ -251,16 +373,18 @@ def summarize(rows, refs):
                 len({x["duration"] for group in arms.values() for x in group}) == 1,
                 "Duration changed for " + key,
             )
-            if schema == V2:
+            if schema in (V2, V3):
                 check(all(len(group) == 1 for group in arms.values()), "Assign one reviewer per arm per call")
             if len(arms) == len(arms_order):
                 complete.append(arms)
         # Score a matched call once, retaining event IDs for paired comparisons at each budget.
         observations = []
-        if schema == V2:
+        scored_groups = []
+        if schema in (V2, V3):
             for group in complete:
                 ref = refs.get(group["A"][0]["callId"], {})
                 if ref.get("windows"):
+                    scored_groups.append(group)
                     observations.append(
                         {
                             k: measure(group[k][0], ref["windows"], ref.get("critical", set()))
@@ -283,7 +407,9 @@ def summarize(rows, refs):
                 matched_trials=len(comparable),
                 reviewers=len(set(x["rater"] for x in comparable)),
                 median_seconds=mid(x["seconds"] for x in comparable),
-                median_first_marker_seconds=mid(x["firstMarkerSeconds"] for x in comparable),
+                median_first_marker_seconds=mid(
+                    x["firstMarkerSeconds"] for x in comparable if x["firstMarkerSeconds"] is not None
+                ),
                 median_played_fraction=mid(x["heardSeconds"] / x["duration"] for x in comparable),
                 reference_n=len(scored),
                 agreement_by_field=acc,
@@ -291,8 +417,13 @@ def summarize(rows, refs):
                 missed_violations=false_negative if positive else None,
                 missed_violation_rate=round(false_negative / len(positive), 4) if positive else None,
             )
-            if schema == V2:
+            if schema in (V2, V3):
                 stats[arm].update(evidence_stats([o[arm] for o in observations]))
+
+            if schema == V3:
+                stats[arm]["without_marker"] = {
+                    reason: sum(x["noEvidence"] == reason for x in comparable) for reason in REASONS
+                }
 
         def delta(arm):
             return mid(
@@ -310,7 +441,7 @@ def summarize(rows, refs):
             median_paired_seconds_C_minus_B=delta("B"),
             arms=stats,
         )
-        if schema == V2:
+        if schema in (V2, V3):
             differences = [g["D"][0]["seconds"] - g["C"][0]["seconds"] for g in complete]
             # Retain a paired effect and its denominator. No comparison on successful trials alone.
             pairs = [(o["C"], o["D"]) for o in observations]
@@ -320,9 +451,7 @@ def summarize(rows, refs):
                 ),
                 reference_events=sum(c["event_count"] for c, _ in pairs),
                 critical_events=sum(len(c["critical"]) for c, _ in pairs),
-                paired_calls_at_heard_seconds={
-                    b: paired_call_counts(pairs, b) for b in map(str, BUDGETS)
-                },
+                paired_calls_at_heard_seconds={b: paired_call_counts(pairs, b) for b in map(str, BUDGETS)},
                 paired_events_at_heard_seconds={
                     b: dict(
                         gained=sum(len(d["found"][b] - c["found"][b]) for c, d in pairs),
@@ -345,6 +474,10 @@ def summarize(rows, refs):
                     for b in BUDGETS
                 },
             )
+            if schema == V3:
+                result[cohort]["exposure"] = diagnostics(complete, scored_groups, pairs)
+                if cases is not None:
+                    cases.extend(case_rows(scored_groups, observations, cohort))
     return result
 
 
@@ -359,13 +492,38 @@ if __name__ == "__main__":
     cli.add_argument(
         "--schedule", type=Path, help="Require exactly the assigned trials, including every planned call"
     )
+    cli.add_argument("--cases", type=Path, help="New private CSV of matched v3 cases with reference events")
+    cli.add_argument(
+        "--strict",
+        action="store_true",
+        help="Require v3, planned assignments and timed references for every call",
+    )
     ns = cli.parse_args()
+    os.umask(0o077)
     try:
         paths = sorted(ns.directory.glob("trial-*.json"))
         check(paths, "No trial-*.json downloads")
         rows = [json.loads(p.read_bytes()) for p in paths]
         if ns.schedule:
             verify_schedule(rows, ns.schedule)
-        print(json.dumps(summarize(rows, read_gold(ns.gold)), ensure_ascii=False, indent=2))
+        cases = [] if ns.cases else None
+        refs = read_gold(ns.gold)
+        if ns.strict:
+            check(
+                ns.schedule and ns.gold and all(x["schema"] == V3 for x in rows),
+                "Strict mode needs v3 trials, --schedule and --gold",
+            )
+            check(
+                set(refs) == {x["callId"] for x in rows} and all(r["windows"] for r in refs.values()),
+                "Need reference intervals for exactly the scheduled calls",
+            )
+        report = summarize(rows, refs, cases)
+        if ns.cases:
+            check(cases, "Need complete v3 calls with reference intervals for --cases")
+            with ns.cases.open("x", encoding="utf-8-sig", newline="") as f:
+                writer = csv.DictWriter(f, fieldnames=list(cases[0]))
+                writer.writeheader()
+                writer.writerows(cases)
+        print(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False))
     except (ValueError, TypeError, KeyError, OSError, OverflowError) as e:
         cli.error(str(e))

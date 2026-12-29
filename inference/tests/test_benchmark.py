@@ -94,3 +94,28 @@ def test_demo_writes_only_anonymous_measurements(tmp_path):
     assert all("do-not-publish" not in f.read_text() for f in out.iterdir())
     with pytest.raises(ValueError, match="new output"):
         benchmark([path], out, demo=True, repeats=1, channel=0, timeout=45)
+
+
+def test_recording_intervals_keep_repeats_together_and_gate_outputs():
+    from app.benchmark import paired_intervals
+
+    runs = {}
+    for profile, factor in zip(PROFILES, (100, 150, 200), strict=True):
+        warm = [dict(elapsed_ms=factor * duration, audio_s=duration) for duration in (1, 2, 3, 4, 5)]
+        runs[profile] = dict(samples=[dict(elapsed_ms=9999, audio_s=1), *warm, *warm])
+    assert paired_intervals(runs, 4, True) is None
+    assert paired_intervals(runs, 5, True) == dict(extra_seconds=[180, 180], saving_pct=[25, 25])
+    assert paired_intervals(runs, 5, False)["saving_pct"] is None
+
+
+def test_cuda_guard_is_early(tmp_path):
+    with pytest.raises(ValueError, match="CUDA is required"):
+        benchmark(
+            [tmp_path / "no.wav"],
+            tmp_path / "out",
+            demo=True,
+            repeats=1,
+            channel=0,
+            timeout=1,
+            require_cuda=True,
+        )

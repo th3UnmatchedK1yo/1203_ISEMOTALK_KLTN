@@ -72,7 +72,7 @@ export function BusinessPanel({
   const [only, showCues] = useState(false)
   const editing = inline?.utteranceId,
     editingText = inline?.text ?? ''
-  const cues = useMemo(() => collectCues(turns, changed ? [] : call.moments), [turns, changed, call.moments])
+  const cues = useMemo(() => collectCues(turns, changed ? [] : call.moments, true), [turns, changed, call.moments])
   const clips = useMemo(() => clipPlan(cues, call.duration), [cues, call.duration])
   const byId = useMemo(() => new Map(cues.map((c) => [c.id, c])), [cues])
   const chosen = turns.find((u) => u.id === selected)
@@ -154,8 +154,7 @@ export function BusinessPanel({
               </p>
             )}
             <p>
-              Kiểm tra vai người nói trước khi nhận xét. Gợi ý dựa trên từ khóa của khách, thay đổi cảm xúc và cờ
-              QA. Có thể bỏ sót câu, hiểu sai phủ định hoặc nhận sai lời nói.
+              Kiểm tra vai người nói trước khi nhận xét. Lượt chưa rõ vai chỉ được gợi ý theo từ khóa hoặc cờ QA. Có thể bỏ sót câu, hiểu sai phủ định hoặc nhận sai lời nói.
             </p>
           </details>
           {clips.length > 0 && (

@@ -125,6 +125,7 @@ function transcriptCue(speaker: string, phrase: string) {
 export function collectCues(
   turns: (Turn & { flagged?: boolean })[],
   moments: { type: string; utteranceIds: string[] }[],
+  includeUnassigned = false,
 ): Cue[] {
   const hints = new Map<string, string>()
   for (const m of moments) {
@@ -138,7 +139,11 @@ export function collectCues(
       .toLocaleLowerCase('vi')
       .normalize('NFC')
       .replace(/[^\p{L}\p{N}]+/gu, ' ')
-    const hit = transcriptCue(u.speaker, phrase)
+    // Unknown roles may expose a phrase to check, never a speaker-specific finding.
+    const hit = includeUnassigned && u.speaker === 'unknown'
+      ? (transcriptCue('customer', phrase) || transcriptCue('agent', phrase))
+        ? 'Từ khóa cần nghe lại · chưa xác định người nói' : null
+      : transcriptCue(u.speaker, phrase)
     const reason = u.flagged ? 'QA đã đánh dấu' : hit || (u.speaker === 'customer' && hints.get(u.id))
     if (reason)
       result.push({

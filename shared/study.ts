@@ -1,6 +1,7 @@
 import { clipPlan, type Cue } from './workflow'
 
-export const protocol = 'isemotalk.trial.v2'
+export const legacyProtocol = 'isemotalk.trial.v2'
+export const protocol = 'isemotalk.trial.v3'
 export const arms = {
   A: 'Chỉ nghe',
   B: 'Nghe và đọc lời thoại',
@@ -38,4 +39,22 @@ export function withinBudget(clips: Clip[], budget: number) {
     left -= used
   }
   return spans
+}
+
+// Export only counts for cues actually offered under the assigned condition.
+export function trialExposure(trial: Trial) {
+  if (trial.arm === 'A' || trial.arm === 'B') return null
+  const unknown = new Set(trial.turns.filter((t) => t.speaker === 'unknown').map((t) => t.id))
+  const text = trial.cues.filter((c) => c.source === 'text')
+  const plans = cuePlans(trial.cues, trial.duration)
+  const length = (xs: Clip[]) => xs.reduce((total, x) => total + x.end - x.start, 0)
+  return {
+    turns: trial.turns.length,
+    unknown: unknown.size,
+    customers: trial.turns.filter((t) => t.speaker === 'customer').length,
+    text: text.length,
+    unassigned_text: text.filter((c) => unknown.has(c.id)).length,
+    emotion: trial.cues.filter((c) => c.source === 'emotion').length,
+    extra_seconds: hundredth(Math.max(0, length(plans.D) - length(plans.C))),
+  }
 }

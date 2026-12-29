@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { benchmarkSchema, compareCost } from '../benchmark'
 import { reports } from '../../pages/StudyReport'
-import { protocol } from '../../../shared/study'
+import { legacyProtocol as protocol } from '../../../shared/study'
 
 const common = { first_ms: 1250, median_ms: 350, p95_ms: 500, asr_ms: 250, ser_ms: 50, peak_mib: 2048 }
 const real = benchmarkSchema.parse({
@@ -156,4 +156,22 @@ it('retains a critical loss when D finds more events, and checks the paired deno
     reports.safeParse({ mock: { ...data, arms: { ...data.arms, C: { ...c, reference_n: 0 } } } }).success,
   ).toBe(false)
   expect(reports.safeParse({ mock: { ...data, paired_calls_at_heard_seconds: {} } }).success).toBe(false)
+})
+
+it('gates recording intervals on independent inputs and consistent output checks', () => {
+  const data = {
+    ...real,
+    recordings: 5,
+    paired_95: { extra_seconds: [20, 150], saving_pct: [10, 30] },
+    order: ['reencode', 'shared', 'asr'],
+  }
+  expect(benchmarkSchema.safeParse(data).success).toBe(true)
+  for (const change of [
+    { same_outputs: false },
+    { recordings: 2 },
+    { order: ['shared', 'shared', 'asr'] },
+    { paired_95: { extra_seconds: [10, 0], saving_pct: [1, 3] } },
+  ]) {
+    expect(benchmarkSchema.safeParse({ ...data, ...change }).success).toBe(false)
+  }
 })
