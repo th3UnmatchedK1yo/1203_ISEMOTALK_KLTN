@@ -9,7 +9,7 @@ import { perturb, readCorpus, sample } from '../src/experiments/corpus'
 import { atBudget, observation, originalTurns, references, summarize } from '../src/experiments/metrics'
 import { run, type Experiment } from '../src/experiments/run'
 import { reportSchema } from '../../shared/evaluation'
-import type { InferenceClient } from '../src/inference/client'
+import { HttpInferenceClient, type InferenceClient } from '../src/inference/client'
 import type { Emotion } from '../src/domain'
 import { result, human } from './liveFixture'
 function tone(n = 32000, k = 0.13) {
@@ -131,6 +131,22 @@ it('runs every transform through the worker contract, resumes without extra call
       mode: 'real',
       components: { ...mock.components, ser: { ...mock.components.ser, verified: true } },
     })
+    const transport = new HttpInferenceClient('http://localhost')
+    client.analyze = transport.analyze.bind(transport)
+    const small = { ...opts, kit: false, stress: false, out: path.join(dir, 'reject') }
+    try {
+      function deny(status: number, code: string) {
+        vi.stubGlobal('fetch', async () => Response.json({ detail: { code, message: 'denied' } }, { status }))
+      }
+      deny(401, 'unauthorized')
+      await expect(run(small, client)).rejects.toThrow('denied')
+      deny(429, 'worker_busy')
+      await expect(run(small, client)).rejects.toThrow('denied')
+      deny(400, 'bad_audio')
+      expect((await run(small, client)).rows[0].failed).toBe(2)
+    } finally {
+      vi.unstubAllGlobals()
+    }
     const analyze = vi.fn(async () => result())
     client.analyze = analyze
     const report = await run(opts, client)

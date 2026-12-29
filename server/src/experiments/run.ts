@@ -193,12 +193,9 @@ export async function run(opts: Experiment, client: InferenceClient) {
             turns = originalTurns(r)
             errors = 0
           } catch (e) {
-            if (!(
-              e instanceof InferenceError &&
-              e.code === 'bad_input' &&
-              e.message.startsWith('No speech segments')
-            ))
-              throw e
+            // The isolated worker intentionally hides the audio error text. Never score
+            // authentication failures, rate limits or contract errors as silence.
+            if (!(e instanceof InferenceError && e.audioRejected)) throw e
             if (++errors >= 3)
               throw Error('Three successive rejected inputs. Stopped before the next job.', { cause: e })
           } finally {

@@ -61,10 +61,10 @@ bash scripts/lab_ftisu.sh --n 1200 --out "$HOME/ov-full01"
 ~~~
 
 - CLI dùng FFmpeg, Node của bản đang chạy và worker có sẵn trên loopback. Mỗi lần gửi một yêu cầu. Có khóa chống chạy trùng CLI. Không mở API lô trên web, không ghi vào DB nghiệp vụ. CLI của người vận hành tách khỏi hạn mức tải web, vẫn dùng chung GPU.
-- Cần worker thật với trạng thái SER đã xác minh. Giữ khóa tại máy chủ. Lỗi xác thực, giao thức hay kết nối sẽ dừng đợt. Tệp không tìm thấy tiếng nói được tính lỗi. Ba lỗi như vậy liên tiếp sẽ dừng. Đợt tạo lịch cần đủ bản ghi phân tích thành công.
+- Cần worker thật với trạng thái SER đã xác minh. Giữ khóa tại máy chủ. Lỗi xác thực, giao thức hay kết nối sẽ dừng đợt. Phản hồi HTTP 400 có mã bad_audio (ví dụ không tìm thấy tiếng nói) được tính lỗi. Ba lỗi như vậy liên tiếp sẽ dừng. Đợt tạo lịch cần đủ bản ghi phân tích thành công.
 - Dùng lại đúng lệnh để tiếp tục phần chưa lưu. Đầu vào, mã bản web, thông tin worker hoặc tham số khác thì chọn thư mục mới. Đây là bộ nhớ đệm riêng, chỉ dùng thư mục tin cậy. Nếu tiến trình bị buộc dừng, kiểm tra các tệp tạm chunk-*.wav trong thư mục đợt. Không xuất bản thư mục này.
 - Lấy mẫu xác định theo seed 1203 và mã băm tên tệp, không chọn dựa trên nhãn. Tăng cỡ mẫu vẫn chứa mẫu thử. Đợt đủ 1.200 chỉ mô tả bộ dữ liệu đó. Nếu đã dùng các cuộc pilot để chỉnh quy tắc, không coi đợt này là kiểm định độc lập.
-- Cùng bản ghi được chuyển mono PCM 16 kHz rồi thử bản sạch, lọc dải thoại và lấy mẫu 8 kHz, nhiễu Gaussian 20/10/5 dB, giảm 12 dB và MP3 32 kb/s. Xoay thứ tự điều kiện theo cuộc. Các mức nhiễu dùng cùng chuỗi nhiễu, tính công suất toàn tệp, co đồng thời hai thành phần để tránh cắt đỉnh. Đo thời gian yêu cầu tính cả hàng đợi worker, không tính chuyển mã. RTF bằng tổng thời gian yêu cầu thành công chia cho tổng thời lượng tương ứng. Lần đầu có thể gồm nạp mô hình.
+- Cùng bản ghi được chuyển mono PCM 16 kHz rồi thử bản sạch, lọc dải thoại và lấy mẫu 8 kHz, nhiễu Gaussian 20/10/5 dB, giảm 12 dB và MP3 32 kb/s. Xoay thứ tự điều kiện theo cuộc. Các mức nhiễu dùng cùng chuỗi nhiễu, tính công suất toàn tệp, co đồng thời hai thành phần để tránh cắt đỉnh. Đo thời gian yêu cầu tính cả hàng đợi worker, không tính chuyển mã. RTF bằng tổng thời gian yêu cầu thành công chia cho tổng thời lượng tương ứng. Lần đầu có thể gồm nạp mô hình. Nếu worker dùng tiến trình cô lập cho mỗi yêu cầu (worker_timeout_sec được bật), chi phí khởi động có thể lặp lại trên mỗi đoạn. Đo thử trước khi dùng trực tiếp, giữ nguyên giới hạn vận hành.
 
 ### OneVoice đo được gì?
 
