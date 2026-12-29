@@ -954,8 +954,8 @@ body:has(.story-film[open]) {
     padding-bottom: min(50vw, 32svh);
   }
   .story-hero::before {
-    background-size: 116% auto;
-    mask-image: linear-gradient(to top, #000 33vw, transparent 64vw);
+    background-size: 100% auto;
+    mask-image: linear-gradient(to top, #000 31vw, transparent 56vw);
   }
   .story-hero::after {
     background:
@@ -1007,4 +1007,77 @@ body:has(.story-film[open]) {
 }
 .studio-entry .text-slate-400 {
   color: #c3d3df;
+}
+
+/* The city remains still. Lights and call motifs follow the demo controls. */
+.river-lights {
+  position: absolute;
+  pointer-events: none;
+  inset: 8% 6% 34%;
+  z-index: -1;
+}
+.river-lights i {
+  position: absolute;
+  width: 2px;
+  height: 2px;
+  background: #ffe1ad;
+  box-shadow: 0 0 5px 1px #ffd3ac87;
+  border-radius: 50%;
+  opacity: .4;
+}
+.scene-symbol {
+  display: block;
+  margin: 0 auto clamp(14px,2.5vh,30px);
+  width: clamp(85px,12vw,144px);
+  color: var(--who);
+  filter: drop-shadow(0 0 10px #ffedd53b);
+}
+.speaker-light {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(to left,#011425ec 0%,transparent 55%);
+  transition: transform .8s ease;
+  transform: translateX(0);
+  pointer-events: none;
+}
+.customer .speaker-light { transform: rotateY(180deg) }
+.story-scene::after {
+  background: linear-gradient(180deg,#031220df,transparent 23%,transparent 70%,#031220ed);
+}
+@media (prefers-reduced-motion:no-preference) {
+  .river-lights i { animation: river-glint 5s infinite alternate ease-in-out }
+  .is-still .river-lights i { animation-play-state: paused }
+  .scene-symbol path { stroke-dasharray:1; animation:draw-motif 1.4s ease-out both paused }
+  .playing .scene-symbol path { animation-play-state:running }
+  .story-scene:not(.playing) .scene-symbol path { stroke-dasharray:none }
+  .story-method .story-track i, .story-track i { transition:width .28s, background-color .24s }
+  .story-turn { transition:background-color .24s, border-color .24s }
+}
+@keyframes draw-motif { from {stroke-dashoffset:1} to {stroke-dashoffset:0} }
+@keyframes river-glint { 0%,100%{opacity:.12} 50%{opacity:.85;transform:translateY(-6px)} }
+@media(max-width:640px) and (max-aspect-ratio: 3/4) {
+  .story-hero {min-height:max(100svh,calc(407px + 80vw))}
+  .story-hero::before, .story-scene::before {
+    background-image:url('../assets/saigon-mobile.webp');
+    background-size:100% auto;
+    background-position:bottom center;
+    mask-image:linear-gradient(to top,#000 73vw,transparent 99vw)
+  }
+  .story-pitch {padding:12px 0 65vw}
+  .story-pitch p {line-height:1.5;margin-bottom:20px}
+  .story-hero::after {background:linear-gradient(to top,#041320e6, transparent 14%, transparent 85%, #031b304d)}
+  .story-lines {padding-bottom: min(55vw,32vh)}
+  .story-lines blockquote {font-size:clamp(23px,7vw,36px);margin:14px auto}
+  .scene-symbol {width:86px;margin-bottom:12px}
+  .speaker-light {top:42%;mask-image:linear-gradient(to top,#000 35%,transparent)}
+  .story-film-nav {text-shadow:0 1px 5px #001019}
+  .story-film-nav i {background:#ffffff73}
+  .story-signal {width:60vw}
+}
+@media(max-height:540px) {
+  .scene-symbol {display:none}
+  .story-lines {padding-bottom:0}
+  .story-lines blockquote {font-size:clamp(21px,4vw,32px);margin:12px auto}
+  .story-scene {padding:12px 20px}
 }
