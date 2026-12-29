@@ -1,0 +1,180 @@
+.lab .ev-section small {
+  display: block;
+  letter-spacing: 0.08em;
+  font-size: 11px;
+}
+.ev {
+  display: grid;
+  gap: 16px;
+  margin: 20px 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.ev-section,
+.ev-guide > div {
+  border: 1px solid #294452;
+  background: #0c2130;
+  border-radius: 18px;
+  padding: clamp(14px, 2.5vw, 26px);
+}
+.ev-top {
+  background: radial-gradient(ellipse at 92% -35%, #195951, #0c2130 76%);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  justify-content: space-between;
+}
+.ev-guide,
+.ev-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+.ev small,
+.ev-guide svg,
+.ev-section strong {
+  color: var(--sercue);
+}
+.lab .ev h2,
+.lab .ev h3 {
+  display: block;
+  line-height: 1.35;
+  margin: 8px 0;
+  font-weight: 650;
+}
+.lab .ev h2 {
+  font-size: clamp(18px, 1.7vw, 24px);
+}
+.ev p {
+  margin: 6px 0;
+}
+.ev .ev-warn {
+  color: #ffd997;
+}
+.ev-scroll {
+  overflow: auto;
+  margin: 16px 0;
+}
+.ev table {
+  font-size: 13px;
+  min-width: 555px;
+  width: 100%;
+  white-space: nowrap;
+  text-align: right;
+}
+.ev td,
+.ev th {
+  padding: 12px 8px;
+  border-bottom: 1px solid #284153;
+}
+.ev th:first-child {
+  text-align: left;
+}
+.ev thead {
+  color: #a7c6d1;
+}
+.ev-profile tbody tr {
+  cursor: pointer;
+}
+.ev-profile button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ev-profile [data-selected='true'],
+.ev-options [aria-pressed='true'] {
+  background: #174446;
+  color: #acfff1;
+}
+.ev-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 14px 0;
+}
+.ev-options button {
+  font-size: 13px;
+  border: 1px solid #355363;
+  padding: 6px 13px;
+  border-radius: 18px;
+}
+.ev-meter {
+  display: inline-block;
+  width: 80px;
+  height: 7px;
+  background: #274555;
+  margin-right: 8px;
+  border-radius: 8px;
+}
+.ev-meter i {
+  display: block;
+  height: 100%;
+  background: #62d8bc;
+  border-radius: 8px;
+}
+.ev-cards {
+  margin: 15px 0;
+}
+.ev-cards > div {
+  border-radius: 12px;
+  background: #122e3d;
+  padding: 13px;
+  color: #d5e7ef;
+  font-size: 13px;
+}
+.ev-cards strong {
+  display: block;
+  font-size: 21px;
+}
+.ev-reason {
+  display: flex;
+  gap: 14px;
+  justify-content: space-between;
+  border-top: 1px solid #294452;
+  overflow-wrap: anywhere;
+  padding: 9px 0;
+  font-size: 12px;
+  color: #f3d5ac;
+}
+.ev-curve {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: 1fr 2.2fr 2.2fr;
+  font-size: 13px;
+  margin: 7px 0;
+}
+.ev-curve span {
+  position: relative;
+  padding: 2px 6px;
+  isolation: isolate;
+}
+.ev-curve i {
+  position: absolute;
+  background: #268d825e;
+  inset: 0;
+  z-index: -1;
+  border-radius: 5px;
+}
+.ev-curve span:last-child i {
+  background: #c2834e66;
+}
+@media (max-width: 740px) {
+  .ev-guide,
+  .ev-cards {
+    grid-template-columns: 1fr;
+  }
+  .ev-cards > div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .ev-cards strong {
+    font-size: 16px;
+  }
+}
+.ev .lab-upload input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}

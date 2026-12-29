@@ -4,7 +4,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { Link, useLocation } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { BarChart3, Menu, PhoneCall, RefreshCw, AudioLines, Timer, GitCompare, BookOpen, Upload, X } from 'lucide-react'
+import { Radio, BarChart3, Menu, PhoneCall, RefreshCw, AudioLines, Timer, GitCompare, BookOpen, Upload, X } from 'lucide-react'
 import { manualSystemStatusQueryOptions } from '@/lib/api'
 import { summarizeSystemStatus, type SystemBadgeTone } from '@/lib/contract'
 import { useUploadModal } from '@/components/calls/UploadModalContext'
@@ -16,6 +16,7 @@ interface AppShellProps {
 const NAV_ITEMS = [
   { path: '/calls', label: 'Hàng đợi QA', icon: PhoneCall },
   { path: '/analytics', label: 'Phân tích & Tin cậy', icon: BarChart3 },
+  { path: '/live', label: 'Hỗ trợ trực tiếp', icon: Radio },
   { path: '/study', label: 'Thử nghiệm QA', icon: Timer },
   { path: '/compare', label: 'So sánh phương pháp', icon: GitCompare },
   { path: '/intro', label: 'Xem hướng dẫn', icon: BookOpen },

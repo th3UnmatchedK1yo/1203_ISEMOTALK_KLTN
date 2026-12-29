@@ -201,13 +201,14 @@ const schema = z
     })
   })
 export const reports = z.record(
-  z.string().refine((key) => ['real', 'imported', 'mock', 'unknown'].includes(key)),
+  z.string().refine((key) => ['real', 'imported', 'mock', 'synthetic', 'unknown'].includes(key)),
   schema,
 )
 const names: Record<string, string> = {
   real: 'Mô hình thật',
   imported: 'Dữ liệu nhập',
   mock: 'Mô phỏng',
+  synthetic: 'OneVoice · Giọng tổng hợp',
   unknown: 'Chưa rõ nguồn',
 }
 const codes = Object.keys(arms) as Arm[]
