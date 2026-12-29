@@ -7,6 +7,7 @@ import { PROVENANCE_LABEL_VI } from '@/lib/contract'
 import { clock, type Cue } from '../../shared/workflow'
 import { cuePlans, protocol, withinBudget, type Trial } from '../../shared/study'
 import { StudyReport } from './StudyReport'
+import { Evaluation } from './Evaluation'
 import { ComputeReport } from './ComputeReport'
 import './compare.css'
 
@@ -255,7 +256,7 @@ function Explorer() {
   )
 }
 export default function ComparePage() {
-  const [view, show] = useState<'compare' | 'review' | 'compute'>('compare')
+  const [view, show] = useState<'compare' | 'review' | 'compute' | 'experiment'>('compare')
   return (
     <div className="lab">
       <header>
@@ -280,11 +281,17 @@ export default function ComparePage() {
           <button aria-pressed={view === 'compute'} onClick={() => show('compute')}>
             <Cpu size={17} /> Chi phí xử lý
           </button>
+          <button aria-pressed={view === 'experiment'} onClick={() => show('experiment')}>
+            <BarChart3 size={17} /> Độ bền & độ phủ
+          </button>
         </div>
       </header>
       {view === 'compare' && <Explorer />}
       <div hidden={view !== 'review'}>
         <StudyReport />
+      </div>
+      <div hidden={view !== 'experiment'}>
+        <Evaluation />
       </div>
       <div hidden={view !== 'compute'}>
         <ComputeReport />

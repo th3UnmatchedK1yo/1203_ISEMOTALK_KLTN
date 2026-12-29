@@ -17,6 +17,21 @@ import {
   type StudyMarker,
 } from '../../shared/study'
 
+const timing = { id: z.string().min(1).max(80), start: z.number().nonnegative(), end: z.number().positive() }
+const fixed = z.string().regex(/^[a-f0-9]{64}$/)
+const localPacket = z.object({
+  hash: fixed,
+  snapshot: fixed,
+  duration: z.number().positive().max(601),
+  turns: z
+    .array(
+      z.object({ ...timing, text: z.string().max(4000), speaker: z.enum(['customer', 'agent', 'unknown']) }),
+    )
+    .max(5000),
+  cues: z
+    .array(z.object({ ...timing, source: z.enum(['text', 'emotion']), reason: z.string().max(200) }))
+    .max(5000),
+})
 const assignment = z
   .object({
     schema: z.literal('isemotalk.plan.v3'),
@@ -26,6 +41,7 @@ const assignment = z
         z.object({
           callId: z.string().regex(/^[A-Za-z0-9_][A-Za-z0-9_-]{0,79}$/),
           arm: z.enum(['A', 'B', 'C', 'D']),
+          local: localPacket.optional(),
         }),
       )
       .min(1)
@@ -46,8 +62,14 @@ export default function StudyPage() {
     [rater, setRater] = useState('')
   const [arm, select] = useState<Trial['arm']>('A')
   const [plan, setPlan] = useState<Assignment | null>(null)
+  const files = useRef(new Map<string, File>())
+  const [loaded, setLoaded] = useState(0)
   const [position, setPosition] = useState(0)
   function chooseTask(list: Assignment | null, index = 0) {
+    if (!list) {
+      files.current.clear()
+      setLoaded(0)
+    }
     setPlan(list)
     setPosition(index)
     setRater(list?.rater ?? '')
@@ -59,10 +81,10 @@ export default function StudyPage() {
     if (!file || busy) return
     wait(true)
     try {
-      if (file.size > 2_000_000) throw Error()
+      if (file.size > 10_000_000) throw Error()
       chooseTask(assignment.parse(JSON.parse(await file.text())))
     } catch {
-      warn('Cần lịch cá nhân plan-*.json v3 hợp lệ, tối đa 2 MB.')
+      warn('Cần lịch cá nhân plan-*.json v3 hợp lệ, tối đa 10 MB.')
     } finally {
       wait(false)
     }
@@ -81,6 +103,12 @@ export default function StudyPage() {
     stopTime = useRef<number | null>(null)
   const [answers, answer] = useState<Record<string, string>>({})
   const [result, finish] = useState<null | { seconds: number; heardSeconds: number; json: string }>(null)
+  useEffect(
+    () => () => {
+      if (trial?.audio.startsWith('blob:')) URL.revokeObjectURL(trial.audio)
+    },
+    [trial],
+  )
   const active = start !== null && !result
   const blocker = useBlocker(active)
   useEffect(() => {
@@ -120,6 +148,23 @@ export default function StudyPage() {
     wait(true)
     warn('')
     try {
+      const local = plan?.tasks[position]?.local
+      if (local) {
+        const f = files.current.get(source + '.wav')
+        if (!f || f.size > 20000000) throw Error('Chọn các tệp WAV trong thư mục audio của đợt này.')
+        const sha = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', await f.arrayBuffer())))
+          .map((n) => n.toString(16).padStart(2, '0'))
+          .join('')
+        if (sha !== local.hash) throw Error('Bản ghi không khớp lịch cá nhân.')
+        if (
+          (arm === 'A' && local.turns.length) ||
+          (['A', 'B'].includes(arm) && local.cues.length) ||
+          (arm === 'C' && local.cues.some((c) => c.source !== 'text'))
+        )
+          throw Error('Gợi ý không khớp lịch.')
+        setTrial({ ...local, protocol, arm, provenance: 'synthetic', audio: URL.createObjectURL(f) })
+        return
+      }
       const data = await requestJson<Trial>(
         '/api/study/' + encodeURIComponent(source.trim()) + '?v=3&arm=' + arm,
       )
@@ -264,6 +309,22 @@ export default function StudyPage() {
               </label>
             )}
           </div>
+          {plan?.tasks[position]?.local && (
+            <label>
+              OneVoice · Chọn tất cả WAV trong thư mục audio ({loaded} tệp đã chọn)
+              <input
+                type="file"
+                multiple
+                accept=".wav"
+                disabled={busy}
+                onChange={(e) => {
+                  files.current = new Map(Array.from(e.target.files ?? []).map((f) => [f.name, f]))
+                  setLoaded(files.current.size)
+                }}
+              />
+              <small>Giọng tổng hợp. Âm thanh chỉ mở tại máy này.</small>
+            </label>
+          )}
           {plan && position === plan.tasks.length ? (
             <p role="status">Hết lịch cá nhân. Kiểm tra các tệp đã tải trước khi đóng trang.</p>
           ) : (
@@ -345,9 +406,11 @@ export default function StudyPage() {
             </h2>
             {trial.provenance !== 'real' && (
               <p className="text-amber-200">
-                {trial.provenance === 'mock'
-                  ? 'Dữ liệu mô phỏng. Chỉ dùng để diễn tập.'
-                  : 'Nguồn nhập hoặc chưa xác minh. Phân tích riêng.'}
+                {trial.provenance === 'synthetic'
+                  ? 'OneVoice · Giọng tổng hợp, đánh giá riêng.'
+                  : trial.provenance === 'mock'
+                    ? 'Dữ liệu mô phỏng. Chỉ dùng để diễn tập.'
+                    : 'Nguồn nhập hoặc chưa xác minh. Phân tích riêng.'}
               </p>
             )}
             <audio

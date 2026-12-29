@@ -1,5 +1,7 @@
 # Thực nghiệm QA v3 trên FTISU
 
+Xem [thử nghiệm OneVoice, độ bền, micro và hỗ trợ trực tiếp](live-evaluation.md) nếu cần chạy trên bộ tổng hợp hoặc thu phản hồi theo phiên.
+
 Mục tiêu chính là đo chênh lệch tỷ lệ sự kiện tìm đúng giữa D và C trên cùng các cuộc gọi. C có lời thoại, từ khóa và cam kết. D thêm tín hiệu diễn biến cảm xúc của khách. A chỉ có âm thanh, B có cả lời thoại. Giữ A và B để tách giá trị của lời thoại và từ khóa. Đo thời gian máy riêng.
 
 ## 1. Kiểm tra bản chạy và độ phủ

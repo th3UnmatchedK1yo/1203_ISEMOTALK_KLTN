@@ -1,3 +1,4 @@
+import { installLive } from './live'
 import {studyPacket} from './studyPacket'
 import {decisionRecord} from '../../shared/workflow'
 import {billable, reserve, usage, checkQueue} from './admission'
@@ -79,6 +80,7 @@ export function createApp({ db, config, client, pipeline }: AppDeps) {
     res.status(403).json({ error: 'Chỉ quản trị viên có quyền thực hiện thao tác này.', code: 'forbidden' })
   }
 
+  installLive(app, { db, config, client }, requireAdmin)
   const account=(res:Response)=>(res.locals.authUser as AuthUser|undefined)?.id??0
   const capacity=(_req:Request,_res:Response,next:NextFunction)=>{checkQueue(db,config);next()}
   app.get('/api/usage',(_req,res)=>{res.json(usage(db,config,account(res)))})

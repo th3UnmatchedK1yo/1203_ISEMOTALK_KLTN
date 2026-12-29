@@ -9,6 +9,7 @@ import { UploadModalProvider } from './components/calls/UploadModalContext'
 
 const CallsPage = lazy(() => import('./pages/CallsPage').then((m) => ({ default: m.CallsPage })))
 const CallReviewPage = lazy(() => import('./pages/CallReviewPage').then((m) => ({ default: m.CallReviewPage })))
+const LivePage = lazy(() => import('./pages/LivePage'))
 const ComparePage = lazy(() => import('./pages/ComparePage'))
 const StudyPage = lazy(() => import('./pages/StudyPage'))
 const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage').then((m) => ({ default: m.AnalyticsPage })))
@@ -84,6 +85,7 @@ function ProtectedApp() {
                 path="/analytics"
                 element={<AnalyticsPage />}
               />
+              <Route path="/live" element={<LivePage />} />
               <Route path="/study" element={<StudyPage/>} />
               <Route path="/compare" element={<ComparePage />} />
               <Route path="*" element={<Navigate to="/calls" replace />} />

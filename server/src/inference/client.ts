@@ -102,7 +102,7 @@ export interface AnalyzeResult {
 export type InferenceErrorCode = 'unavailable' | 'not_ready' | 'bad_input' | 'failed'
 
 export class InferenceError extends Error {
-  constructor(public code: InferenceErrorCode, message: string) {
+  constructor(public code: InferenceErrorCode, message: string, public readonly audioRejected = false) {
     super(message)
   }
 }
@@ -165,11 +165,13 @@ export class HttpInferenceClient implements InferenceClient {
           res.status === 503 ? 'not_ready' : res.status >= 400 && res.status < 500 ? 'bad_input' : 'failed'
         let message = `Dịch vụ suy luận lỗi (${res.status}).`
         let explicitNotReady = false
+        let audioRejected = false
         try {
           const j = (await res.json()) as { detail?: string | { code?: string; message?: string } }
           if (typeof j.detail === 'string') message = j.detail
           else if (j.detail?.message) {
             message = j.detail.message
+            audioRejected = res.status === 400 && j.detail.code === 'bad_audio'
             if (j.detail.code === 'model_not_ready') { code = 'not_ready'; explicitNotReady = true }
           }
         } catch {
@@ -181,7 +183,7 @@ export class HttpInferenceClient implements InferenceClient {
           await sleep(2_500)
           continue
         }
-        throw new InferenceError(code, message)
+        throw new InferenceError(code, message, audioRejected)
       }
       try { return (await res.json()) as T } catch { throw new InferenceError('failed', 'Invalid JSON from inference worker.') }
     }

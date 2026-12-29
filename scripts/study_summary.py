@@ -141,7 +141,7 @@ def validate(row):
         and re.fullmatch(r"\w{1,24}", row["rater"], re.ASCII),
         "Use coded identifiers",
     )
-    check(row["provenance"] in ("real", "mock", "imported", None), "Unknown provenance")
+    check(row["provenance"] in ("real", "mock", "imported", "synthetic", None), "Unknown provenance")
     absent = schema == V3 and row["noEvidence"] is not None
     if schema == V3:
         validate_exposure(row)
