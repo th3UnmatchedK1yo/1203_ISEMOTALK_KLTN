@@ -1,5 +1,16 @@
 # Sử dụng Studio
 
+## Xem thử không cần tài khoản
+
+Mở `/intro` hoặc chọn **Xem hướng dẫn** trong Studio. Trang `/` vẫn đưa người đã đăng nhập đến hàng đợi. Bản hướng dẫn dùng một cuộc gọi hư cấu, không tải bản ghi, truy vấn danh sách cuộc gọi hay khởi động worker.
+
+1. Bấm **Xem diễn biến** để xem bốn lượt thoại không tiếng. Chọn mốc để dừng và đọc. Có thể đóng bằng Escape. Khi thiết bị yêu cầu giảm chuyển động, phần này chờ người xem bấm phát.
+2. Chọn **Thử thẩm định** để đọc vai nói. Qua bước **Gợi ý** và đổi phương pháp tại 00:24. Sự thay đổi trong giọng khách là giả định.
+3. Chọn kết luận trên phiếu mẫu dựa vào lời hẹn ở 00:32. Lựa chọn này chỉ tồn tại trên trang.
+4. Tại `/intro#measure`, đặt 10 giây rồi 17 giây. Với 10 giây, C dành bốn giây cuối cho khoảng 00:31–00:35 còn D dành cho 00:23–00:27. Với 17 giây, D có thể bao gồm cả hai đoạn. Đây là phân bổ gợi ý theo thứ tự thời gian, chưa đo hành vi của người thật.
+
+## Làm việc trong Studio
+
 - **Hàng đợi QA** tách ưu tiên nghe, rà nhãn AI và việc sau QA. Chọn tiêu đề để mở cuộc gọi. Hai bộ lọc ABSTAIN và bất đồng vẫn cho xem cả lượt đã duyệt.
 - **Thẩm định cuộc gọi** cho phép chọn từng câu, sửa lời, đổi vai hoặc giữ “Chưa gán vai”. Lưu nháp sau khi thay đổi lời hoặc vai. Kiểm tra lại phiếu cũ và chốt lại kết luận. Mô hình không chạy lại khi sửa chữ.
 - **Nghe đối chiếu** gợi ý theo từ khóa khách hàng, diễn biến cảm xúc và cờ của người duyệt. Các đoạn sát nhau được gộp sau khi cộng một giây ngữ cảnh mỗi bên. Bấm mốc để nghe. Chú ý phủ định, chồng tiếng và lỗi ASR. Tổng giây gợi ý chỉ mô tả phạm vi trích đoạn.
@@ -70,6 +81,12 @@ python3 -I scripts/study_summary.py ./trials --schedule plan.csv --gold gold.csv
 - Ở từng mức 5, 10, 15, 30, 60, 120 hoặc 300 giây, báo cáo đếm số sự kiện cả C và D tìm ra, chỉ D tìm ra, chỉ C tìm ra và cả hai bỏ sót. Mẫu số ở đây là số sự kiện, khác với phép tính trung bình theo cuộc. Mỗi nhóm có thêm số sự kiện quan trọng bị bỏ sót khi có đáp án quan trọng. Hai nhóm có cùng tỷ lệ tìm được vẫn có thể bỏ sót hai sự kiện khác nhau.
 - Mức giảm thời gian theo cặp là trung vị của `100 × (1 − thời gian D / thời gian C)` trên tất cả cuộc đủ bốn điều kiện. Số âm nghĩa là D tốn thêm thời gian. Đọc kèm chênh lệch tính bằng giây và tỷ lệ bỏ sót. Tệp được kiểm tra cấu trúc khi mở, người tổ chức vẫn phải bảo quản dữ liệu gốc và đối chiếu lịch.
 - Mục **Chi phí xử lý** đọc báo cáo benchmark riêng trên cùng trang. Xem [hướng dẫn đo worker và giám sát](operations.md).
+
+### Kiểm tra trường hợp kết quả trung bình che mất sai sót
+
+Mục **Thêm cảm xúc có làm mất bằng chứng?** dùng `paired_calls_at_heard_seconds` trong báo cáo mới. Ở từng mức nghe, một cuộc đủ bốn lượt và có đáp án thời gian được xếp một lần theo số sự kiện đúng mà D tìm được so với C. Bằng số lượng vẫn có thể khác sự kiện. Nếu một cuộc vừa mất một sự kiện quan trọng vừa tìm thêm một sự kiện quan trọng khác, cả hai chiều đều được ghi nhận. Khi thiếu nhãn quan trọng, giao diện báo chưa đủ căn cứ. Tạo lại báo cáo từ các lượt gốc để có phần này nếu đang dùng JSON v2 cũ.
+
+Ví dụ kiểm tra bằng dữ liệu giả định, sự kiện 1 và 2 quan trọng. C tìm sự kiện 1, D tìm sự kiện 2 và 4. D tìm nhiều hơn nhưng mất sự kiện 1, dù tổng số sự kiện quan trọng tìm được vẫn bằng nhau. Xem thêm tỷ lệ khớp đáp án về quy trình, cảm xúc và kết quả cuối cuộc. Các tỷ lệ này dùng phiếu đã nộp có đáp án, kể cả khi chưa có mốc thời gian chuẩn. Không suy ra quan hệ nhân quả từ một cuộc hoặc một nhóm người duyệt.
 
 ## Hạn mức và vận hành
 

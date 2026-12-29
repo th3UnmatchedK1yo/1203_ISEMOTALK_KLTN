@@ -60,7 +60,10 @@ class RouteErrorBoundary extends Component<{ children: ReactNode }, RouteErrorBo
 function ProtectedApp() {
   const location = useLocation()
   const auth = useAuth()
-  if (location.pathname === "/" && !auth.user) return <LandingPage />
+  // The tour remains reachable when an operator is signed in.
+  if (location.pathname === '/intro' || (location.pathname === '/' && (!auth.user || location.hash))) {
+    return <LandingPage signedIn={!!auth.user} />
+  }
   if (auth.loading) return <PageFallback />
   if (!auth.user) return location.pathname === '/login' ? <LoginPage /> : <Navigate to="/login" replace />
   if (location.pathname === '/login' || location.pathname === '/') return <Navigate to="/calls" replace />
