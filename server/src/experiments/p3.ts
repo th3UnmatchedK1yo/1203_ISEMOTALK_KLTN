@@ -53,6 +53,7 @@ export type Sample = {
   script?: string
   truth?: boolean
   clustered: number | null
+  clusters?: number[]
 }
 export function summarizeCall(x: Sample) {
   const ts = x.result ? originalTurns(x.result) : x.turns!
@@ -91,8 +92,20 @@ export function summarizeCall(x: Sample) {
   )
   const { matched, mapped: proxy } = assistedTurns(base, refs)
   const comparable = proxy.filter((t, i) => t.speaker !== 'unknown' && mapped[i].speaker !== 'unknown')
+  // Diagnostic upper bound only. The inferred mapping above never uses these references.
+  const pairs = proxy.flatMap((t, i) => {
+    const c = x.clusters?.[i]
+    if ((c !== 0 && c !== 1) || t.speaker === 'unknown') return []
+    return [Number((c === 0) === (t.speaker === 'agent'))]
+  })
+  const same = pairs.filter(Boolean).length
   return {
     ...res,
+    clusterComparable: pairs.length,
+    bestPermutationMatches: Math.max(same, pairs.length - same),
+    falseCustomer: proxy.filter((t, i) => t.speaker === 'agent' && mapped[i].speaker === 'customer').length,
+    missedCustomerAsAgent: proxy.filter((t, i) => t.speaker === 'customer' && mapped[i].speaker === 'agent')
+      .length,
     scriptWords: ref.length,
     wordEdits: edits(ref, hyp),
     matched,

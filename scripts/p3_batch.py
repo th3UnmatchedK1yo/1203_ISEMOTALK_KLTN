@@ -57,7 +57,7 @@ def classify(wave, ts, channels=False):
     )
     texts = [t["text"] for t in ts]
     roles = orient(labels, texts) if channels else attribute(labels, texts)
-    return dict(roles=roles, clustered=sum(c >= 0 for c in labels))
+    return dict(roles=roles, clusters=labels, clustered=sum(c >= 0 for c in labels))
 
 
 def pilot(seen):
@@ -214,10 +214,30 @@ def report(rows):
                         "matched",
                         "comparable",
                         "roleAgreements",
+                        "falseCustomer",
+                        "missedCustomerAsAgent",
+                        "clusterComparable",
+                        "bestPermutationMatches",
                         "wordEdits",
                         "scriptWords",
                     )
                 },
+                file=log,
+            )
+        if cohort != "datahive":
+            print(
+                cohort,
+                "per-call (clustered,assigned,customer,proxy overlap,proxy agreements)",
+                [
+                    (
+                        r["clustered"],
+                        r["all"]["turns"] - r["candidate"]["unknown"],
+                        r["candidate"]["customer"]["turns"],
+                        r.get("comparable"),
+                        r.get("roleAgreements"),
+                    )
+                    for r in group
+                ],
                 file=log,
             )
         for arm in ["baseline", "candidate"] + (["assisted"] if cohort == "tts" else []):

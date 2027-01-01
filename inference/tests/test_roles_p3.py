@@ -45,3 +45,26 @@ def test_conflicting_clusters_do_not_propagate_local_evidence():
     assert attribute([0, 1], ["Tôi muốn hỏi", "Dạ"]) == ["unknown"] * 2
     assert anchor("Em xin chào tôi muốn đổi") == "unknown"
     assert anchor("Bên em còn hàng không") == "unknown"
+
+
+def test_register_requires_independent_evidence_and_cluster_consistency():
+    from app.role_attribution import attribute
+
+    texts = ["Tôi đã đặt", "Dạ chị", "Cho tôi xem", "Anh chờ em ạ", "được", "dạ"]
+    ids = [1, 0, 1, 0, 1, -1]
+    assert attribute(ids, texts) == ["customer", "agent", "customer", "agent", "customer", "unknown"]
+    assert attribute([0, 0, 1, 0, 1, -1], texts) == ["unknown"] * 6
+    assert attribute(ids, [texts[0], *texts[1:2], texts[0], *texts[3:]]) == ["unknown"] * 6
+    assert attribute([0, 1, 0, 1], ["Tôi", "Dạ", "tôi", "ạ"]) == ["unknown"] * 4
+
+
+def test_one_sided_evidence_never_assigns_the_opposite_voice():
+    from app.role_attribution import attribute, register_evidence
+
+    assert register_evidence("Tổng đài") == "unknown"
+    assert attribute([1, 0, 1, 0], ["Em xin phép", "alo", "Em sẽ hỗ trợ", "ok"]) == [
+        "agent",
+        "unknown",
+        "agent",
+        "unknown",
+    ]

@@ -40,19 +40,56 @@ def orient(clusters, texts):
     return [UNKNOWN if c not in (0, 1) else "agent" if c == agent else "customer" for c in clusters]
 
 
-def attribute(clusters, texts):
-    """Keep local evidence when there is no unique call-level mapping.
+def register_evidence(text):
+    """Weak Vietnamese address patterns. No stand-alone pronoun decides a role."""
+    t = " " + " ".join(re.findall(r"\w+", unicodedata.normalize("NFC", text.lower()))) + " "
+    polite = " dạ " in t or " ạ " in t
+    address = bool(re.search(r" (?:anh|chị|em|quý khách) ", t))
+    service = bool(
+        re.search(r" (?:bên em (?:đã|sẽ|đang|có)|chúng tôi (?:đã|sẽ|đang)|em xin|em sẽ|em kiểm tra) ", t)
+    )
+    request = bool(
+        re.search(
+            r" (?:(?:của|cho|giúp|giùm) tôi|em ơi|tôi (?:đã|đang|muốn|cần|có|gọi|vừa|đặt|mua)|bên bạn) ", t
+        )
+    )
+    if (service or (polite and address)) and not request:
+        return "agent"
+    if request and not (service or polite):
+        return "customer"
+    return UNKNOWN
 
-    Never propagate contradictory votes. Short or acoustically rejected segments
-    remain unknown. A single one-sided service phrase does not orient a call.
+
+def attribute(clusters, texts):
+    """Use independent dialogue turns to corroborate a two-voice orientation.
+
+    One strong phrase from each side suffices. Weaker register evidence needs
+    repeated support in separate turns. Never spread conflicting votes.
     """
-    result = orient(clusters, texts)
-    if any(role != UNKNOWN for role in result):
-        return result
-    local = [anchor(t) if c in (0, 1) else UNKNOWN for c, t in zip(clusters, texts, strict=True)]
-    if {"agent", "customer"}.issubset(local):
-        return local
-    return result
+    direct = [anchor(t) if c in (0, 1) else UNKNOWN for c, t in zip(clusters, texts, strict=True)]
+    local = [
+        r if r != UNKNOWN else register_evidence(t) if c in (0, 1) else UNKNOWN
+        for c, t, r in zip(clusters, texts, direct, strict=True)
+    ]
+    # Retain corroborated explicit statements without inferring the opposite voice.
+    strong = {role for role in ("agent", "customer") if direct.count(role) >= 2}
+    fallback = [r if r in strong else UNKNOWN for r in direct]
+    if {"agent", "customer"}.issubset(direct):
+        fallback = direct
+    for role in ("agent", "customer"):
+        if (
+            role not in direct
+            and len({" ".join(t.lower().split()) for t, r in zip(texts, local, strict=True) if r == role}) < 2
+        ):
+            return fallback
+    votes = {
+        c if role == "agent" else 1 - c for c, role in zip(clusters, local, strict=True) if role != UNKNOWN
+    }
+    if len(votes) != 1:
+        # Retain only explicit cues on the turn itself when clusters are mixed.
+        return fallback
+    agent = votes.pop()
+    return [UNKNOWN if c not in (0, 1) else "agent" if c == agent else "customer" for c in clusters]
 
 
 def vector(x, sr):

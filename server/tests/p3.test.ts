@@ -45,3 +45,17 @@ it('rejects reviewed turns and leaves real outcomes unscored', () => {
     }),
   ).toMatchObject({ baseline: { unknown: 1, callC: null, callD: null } })
 })
+it('separates cluster orientation ceiling from actual role agreement', () => {
+  const wrong = summarizeCall({ ...sample, clusters: [0], roles: ['agent'] })
+  expect(wrong).toMatchObject({
+    comparable: 1,
+    bestPermutationMatches: 1,
+    roleAgreements: 0,
+    missedCustomerAsAgent: 1,
+    falseCustomer: 0,
+  })
+  expect(summarizeCall({ ...sample, clusters: [-1] })).toMatchObject({
+    clusterComparable: 0,
+    bestPermutationMatches: 0,
+  })
+})
