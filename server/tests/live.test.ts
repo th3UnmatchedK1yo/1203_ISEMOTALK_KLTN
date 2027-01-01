@@ -109,3 +109,26 @@ it('keeps uncertain signals in review, separates commitments, caps repeats and n
   expect(advise({ ...t, speaker: 'agent', text: 'Em sẽ gọi lại trong 24 giờ' })?.action).toBe('promise')
   expect(suggest([t, { ...t, start: 5 }, { ...t, start: 26 }])).toHaveLength(2)
 })
+
+it('keeps denials quiet, preserves a later issue and separates escalation requests from generic cues', () => {
+  const cue = (text: string) =>
+    advise({
+      id: 't1',
+      speaker: 'customer',
+      text,
+      start: 1,
+      end: 6,
+      emotion: null,
+      confidence: null,
+      decision: 'ABSTAIN',
+      conflict: false,
+    })?.action
+  expect(cue('Tôi không yêu cầu hoàn tiền.')).toBeUndefined()
+  expect(cue('Tôi không cần chuyển máy cho quản lý')).toBeUndefined()
+  expect(cue('Tôi không bị trừ tiền hai lần')).toBeUndefined()
+  expect(cue('Tôi không muốn hoàn tiền nhưng vẫn chưa nhận được thẻ')).toBe('check')
+  expect(cue('Chị đã gọi cho bên em ba lần rồi mà vẫn chưa được xử lý')).toBe('repeat')
+  expect(cue('Chị chờ ba lần rồi')).toBe('repeat')
+  expect(cue('Tôi muốn gặp quản lý')).toBe('escalate')
+  expect(cue('Tôi chưa được hoàn tiền')).toBe('check')
+})

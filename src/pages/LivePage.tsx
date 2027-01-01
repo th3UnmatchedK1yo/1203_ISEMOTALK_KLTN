@@ -81,6 +81,12 @@ export default function LivePage() {
   const [copied, copy] = useState(false)
   const [rates, rate] = useState<Record<string, Rating>>({}),
     [gold, label] = useState<Record<string, Answer>>({})
+  const [outcome, resolve] = useState('unknown')
+  const [used, adopt] = useState<Record<string, boolean>>({})
+  const [commitments, edit] = useState<Record<string, string>>({})
+  const [confirmed, confirm] = useState<Record<string, boolean>>({})
+  const [issue, note] = useState('')
+  const [missed, miss] = useState<Record<string, boolean>>({})
   const session = useRef<LiveSession | null>(null)
   const list = useRef<HTMLDivElement>(null)
   const running = !!session.current && !state.stopped
@@ -107,6 +113,12 @@ export default function LivePage() {
       return
     }
     consent(false)
+    resolve('unknown')
+    adopt({})
+    edit({})
+    confirm({})
+    note('')
+    miss({})
     rate({})
     label({})
     copy(false)
@@ -138,10 +150,44 @@ export default function LivePage() {
     .sort((a, b) => Number(b.conflict) - Number(a.conflict) || a.start - b.start)
   const auto = state.turns.length - review.length
   const mock = state.turns.some((t) => t.mode === 'mock')
+  const promises = ideas.filter((i) => i.action === 'promise')
+  const issues = ideas.filter((i) => ['check', 'repeat', 'escalate', 'verify','confirm'].includes(i.action))
+  const outcomes: Record<string, string> = {
+    unknown: 'Chưa rõ',
+    resolved: 'Đã giải quyết',
+    pending: 'Đang chờ',
+    unresolved: 'Chưa giải quyết',
+  }
+  const source = (id: string) => state.turns.find((t) => t.id === id)!.text
+  function handoff() {
+    const payload = {
+      schema: 'isemotalk.handoff.v1',
+      source: mock ? 'mock' : 'worker',
+      sessionId: state.sessionId,
+      issue: issue.trim() || null,
+      outcome,
+      incomplete: state.dropped + state.skips > 0,
+      candidates: issues.map((i) => ({ at: i.at, reason: i.why, adopted: used[i.id] ?? null })),
+      commitments: promises
+        .filter((i) => confirmed[i.id])
+        .map((i) => ({ at: i.at, detail: commitments[i.id] ?? source(i.id) })),
+      unverified: promises.filter((i) => !confirmed[i.id]).map((i) => i.at),
+      review: state.turns
+        .filter((t) => t.decision === 'ABSTAIN' || missed[t.id])
+        .map((t) => ({ at: t.start, end: t.end, missed: !!missed[t.id], conflict: t.conflict })),
+    }
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }))
+    a.download = 'handoff-private-' + Date.now() + '.json'
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+  }
   function exportLog() {
     const payload = {
       schema: 'isemotalk.assist.v1',
-      policy: 'rules-v1',
+      policy: 'rules-v2',
+      outcome,
+      missed: state.turns.filter((t) => missed[t.id]).map((t) => t.id),
       mode,
       sessionId: state.sessionId,
       roleSource: state.roleSource,
@@ -159,6 +205,7 @@ export default function LivePage() {
         speaker: t.speaker,
         decision: t.decision,
         conflict: t.conflict,
+        disputed: !!t.disputed,
         predicted: t.emotion,
         confidence: t.confidence,
         human: gold[t.id] || null,
@@ -169,6 +216,8 @@ export default function LivePage() {
         at,
         signal,
         feedback: rates[id] ?? null,
+        adopted: used[id] ?? null,
+        confirmed: action === 'promise' ? (confirmed[id] ?? false) : null,
       })),
     }
     const a = document.createElement('a')
@@ -230,6 +279,25 @@ export default function LivePage() {
                 <option value="right">Stereo · Nhân viên bên phải</option>
               </select>
               <small>Tối đa 9 phút · 60 MB</small>
+              {(['a', 'b'] as const).map((key) => (
+                <button
+                  key={key}
+                  onClick={async () => {
+                    consent(false)
+                    try {
+                      const name = 'tone-' + key + '.wav'
+                      const res = await fetch('/' + name)
+                      if (!res.ok) throw Error()
+                      choose(new File([await res.blob()], name, { type: 'audio/wav' }))
+                      channel('unknown')
+                    } catch {
+                      set((prev) => ({ ...prev, message: 'Không nạp được mẫu.' }))
+                    }
+                  }}
+                >
+                  Mẫu giọng {key.toUpperCase()}
+                </button>
+              ))}
             </div>
           ) : mode === 'mic' ? (
             <p>
@@ -396,6 +464,16 @@ export default function LivePage() {
                     <span>{t.decision === 'ABSTAIN' ? 'Chờ QA' : labels[t.emotion as Answer]}</span>
                   </small>
                   {t.text}
+                  {state.stopped && (
+                    <div>
+                      <button
+                        aria-pressed={!!missed[t.id]}
+                        onClick={() => miss((old) => ({ ...old, [t.id]: !old[t.id] }))}
+                      >
+                        {missed[t.id] ? 'Đã đánh dấu bỏ sót' : 'Đánh dấu AI bỏ sót'}
+                      </button>
+                    </div>
+                  )}
                 </article>
               ))}
             </div>
@@ -418,6 +496,35 @@ export default function LivePage() {
                   </small>
                   <b>{actions[d.action][0]}</b>
                   {actions[d.action][1]}
+                  {d.action === 'promise' && (
+                    <label className="lv-edit">
+                      Nội dung hẹn cần xác minh
+                      <input
+                        maxLength={500}
+                        disabled={confirmed[d.id]}
+                        value={commitments[d.id] ?? source(d.id)}
+                        onChange={(e) => edit((old) => ({ ...old, [d.id]: e.target.value }))}
+                      />
+                      <button
+                        aria-pressed={!!confirmed[d.id]}
+                        disabled={!(commitments[d.id] ?? source(d.id)).trim()}
+                        onClick={() => confirm((old) => ({ ...old, [d.id]: !old[d.id] }))}
+                      >
+                        {confirmed[d.id] ? 'Đã xác nhận · Sửa' : 'Xác nhận lời hẹn'}
+                      </button>
+                    </label>
+                  )}
+                  <div>
+                    {[true, false].map((x) => (
+                      <button
+                        key={String(x)}
+                        aria-pressed={used[d.id] === x}
+                        onClick={() => adopt((old) => ({ ...old, [d.id]: x }))}
+                      >
+                        {x ? 'Đã áp dụng' : 'Bỏ qua'}
+                      </button>
+                    ))}
+                  </div>
                   <div>
                     {(Object.keys(ratings) as Rating[]).map((k) => (
                       <button
@@ -434,6 +541,56 @@ export default function LivePage() {
             </div>
           </section>
         </div>
+      )}
+      {state.stopped && mode !== 'join' && state.turns.length > 0 && (
+        <section className="lv-handoff">
+          <h2>
+            <Bookmark size={18} /> Bàn giao sau cuộc gọi
+          </h2>
+          <p>
+            {issues.length} mốc vấn đề · {promises.filter((d) => confirmed[d.id]).length}/{promises.length}{' '}
+            lời hẹn đã xác nhận · {review.length} lượt cần kiểm tra.
+          </p>
+          {issues.map((i) => (
+            <p key={i.id}>
+              {clock(i.at)} · {i.why} · {source(i.id)}
+            </p>
+          ))}
+          {promises.map((i) => (
+            <p key={i.id}>
+              {clock(i.at)} · {confirmed[i.id] ? 'Đã xác nhận' : 'Cần xác nhận'} ·{' '}
+              {commitments[i.id] ?? source(i.id)}
+            </p>
+          ))}
+          <label className="lv-edit">
+            Vấn đề đã kiểm tra
+            <input
+              maxLength={500}
+              value={issue}
+              onChange={(e) => note(e.target.value)}
+              placeholder="Ghi nội dung cần theo dõi, tránh thông tin cá nhân"
+            />
+          </label>
+          <div className="lv-source">
+            <label>
+              Kết quả do người duyệt xác nhận{' '}
+              <select value={outcome} onChange={(e) => resolve(e.target.value)}>
+                {Object.entries(outcomes).map(([k, v]) => (
+                  <option key={k} value={k}>
+                    {v}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button onClick={handoff}>
+              <Download size={15} /> Lưu phiếu riêng
+            </button>
+          </div>
+          <small>
+            Phiếu riêng chứa nội dung bạn ghi và lời hẹn đã xác nhận. Tệp số đo riêng biệt chỉ lưu mã, mốc và
+            phản hồi.
+          </small>
+        </section>
       )}
       {state.stopped && mode !== 'join' && (
         <section>

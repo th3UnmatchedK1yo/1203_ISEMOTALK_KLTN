@@ -178,3 +178,9 @@
   height: 1px;
   opacity: 0;
 }
+.fr-plot { width:100%; background:#091b2b; border-radius:12px; padding:8px; margin:8px 0; }
+.fr-slider { accent-color:#68ebcf; width:100%; margin:0 0 16px; }
+.fr-legend { display:flex; gap:1em; flex-wrap:wrap; margin-top:1em; font-size:.86rem; color:#a7c4ff; }
+.fr-legend span:before { content:''; background:currentColor; display:inline-block; height:9px; width:9px; margin-right:6px; border-radius:50%; }
+.fr-legend span:nth-child(2){color:#65f2cd}
+.fr-legend span:nth-child(3){color:#ffd69c}

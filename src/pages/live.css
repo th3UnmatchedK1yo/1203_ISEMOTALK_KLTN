@@ -321,3 +321,8 @@
     margin-left: 6px;
   }
 }
+.lv-edit { display:grid; gap:6px; font-size:13px; margin:12px 0; }
+.lv-edit input { width:100%; color:#e4f7fb; background:#081827; border:1px solid #2e5365; padding:10px; border-radius:9px; }
+.lv-edit button { justify-self:start; }
+.lv-handoff p {overflow-wrap:anywhere; margin-bottom:6px}
+.lv-handoff small {display:block; margin-top:10px}

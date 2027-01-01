@@ -25,3 +25,8 @@
 **/*.pem
 **/node_modules
 **/__pycache__
+
+!scripts/
+scripts/**
+!scripts/generate_tones.py
+public/*.wav

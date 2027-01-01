@@ -11,6 +11,7 @@ const CallsPage = lazy(() => import('./pages/CallsPage').then((m) => ({ default:
 const CallReviewPage = lazy(() => import('./pages/CallReviewPage').then((m) => ({ default: m.CallReviewPage })))
 const LivePage = lazy(() => import('./pages/LivePage'))
 const ComparePage = lazy(() => import('./pages/ComparePage'))
+const ShiftPage = lazy(() => import('./pages/ShiftPage'))
 const StudyPage = lazy(() => import('./pages/StudyPage'))
 const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage').then((m) => ({ default: m.AnalyticsPage })))
 
@@ -87,6 +88,7 @@ function ProtectedApp() {
               />
               <Route path="/live" element={<LivePage />} />
               <Route path="/study" element={<StudyPage/>} />
+              <Route path="/study/session" element={<ShiftPage/>} />
               <Route path="/compare" element={<ComparePage />} />
               <Route path="*" element={<Navigate to="/calls" replace />} />
             </Routes>

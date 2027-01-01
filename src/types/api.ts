@@ -314,6 +314,7 @@ export interface AnalyticsResponse {
   humanCustomerEmotion: EmotionCounts
   finalCustomerNegativeRatio: number | null
   usableCustomerUtterances: number
+  customerCoverage?: { unknown: number; customer: number; abstained: number; pending: number }
   selective: {
     totalPredicted: number
     decisionKnown: number

@@ -14,6 +14,7 @@ for ((i=0;i<$#;i++)); do
     [[ "${args[i+1]:-}" == /* ]] || { echo 'Use absolute paths'; exit 2; }
   fi
 done
-export ISEMO_LAB_BUILD=$(basename "$active" | cut -d- -f2)
+ISEMO_LAB_BUILD=$(basename "$active" | cut -d- -f2)
+export ISEMO_LAB_BUILD
 cd "$active"
 exec flock -n "$HOME/.local/share/isemotalk-web/experiment.lock" "$HOME/.local/isemotalk-node-24.24.0/bin/node" --import tsx server/src/experiments/cli.ts "$@"

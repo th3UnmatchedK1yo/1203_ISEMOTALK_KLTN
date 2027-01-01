@@ -72,8 +72,9 @@ export function BusinessPanel({
   const [only, showCues] = useState(false)
   const editing = inline?.utteranceId,
     editingText = inline?.text ?? ''
-  const cues = useMemo(() => collectCues(turns, changed ? [] : call.moments, true), [turns, changed, call.moments])
+  const cues = useMemo(() => collectCues(turns, changed ? [] : call.moments, true, !changed), [turns, changed, call.moments])
   const clips = useMemo(() => clipPlan(cues, call.duration), [cues, call.duration])
+  const sourceText = useMemo(() => new Map(call.utterances.map((t) => [t.id, t.text])), [call.utterances])
   const byId = useMemo(() => new Map(cues.map((c) => [c.id, c])), [cues])
   const chosen = turns.find((u) => u.id === selected)
   const matches = useMemo(() => {
@@ -252,7 +253,7 @@ export function BusinessPanel({
               </button>
               <div className="case-basis">
                 {u.speaker === 'unknown' && u.roleHint && !locked &&
-                  call.utterances[u.idx]?.text === u.text && (
+                  sourceText.get(u.id) === u.text && (
                     <button className="role-hint" type="button"
                       title="Gợi ý từ lời thoại, học trên kịch bản OneVoice. Nghe trước khi xác nhận."
                       onClick={() => patch(u.id, { speaker: u.roleHint })}>

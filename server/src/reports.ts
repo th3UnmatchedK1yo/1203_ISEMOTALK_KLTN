@@ -110,6 +110,7 @@ export function buildAnalytics(db: DB, f: AnalyticsFilter) {
   let legacyConflicts = 0
   let totalUtterances = 0
   let totalSeconds = 0
+  const customerCoverage = { unknown: 0, customer: 0, abstained: 0, pending: 0 }
   let usableCustomerUtterances = 0
   const selective = {
     totalPredicted: 0,
@@ -134,6 +135,12 @@ export function buildAnalytics(db: DB, f: AnalyticsFilter) {
     totalUtterances += utts.length
     for (const u of utts) {
       const isAbstain = u.decision === 'ABSTAIN'
+      if ((u.originalSpeaker ?? u.speaker) === 'unknown') customerCoverage.unknown++
+      if ((u.originalSpeaker ?? u.speaker) === 'customer') {
+        customerCoverage.customer++
+        if (isAbstain) customerCoverage.abstained++
+      }
+      if (u.speaker === 'customer' && !u.review.decision && (isAbstain || u.textEdited)) customerCoverage.pending++
       const isUnreviewedEdited = u.textEdited && !u.review.decision
       if (isUnreviewedEdited) selective.unreviewedEdited++
 
@@ -284,6 +291,7 @@ export function buildAnalytics(db: DB, f: AnalyticsFilter) {
     humanCustomerEmotion,
     finalCustomerNegativeRatio,
     usableCustomerUtterances,
+    customerCoverage,
     selective: {
       ...selective,
       abstainRate: selective.decisionKnown ? selective.abstain / selective.decisionKnown : null,

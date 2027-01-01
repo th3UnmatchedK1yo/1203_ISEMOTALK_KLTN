@@ -1,3 +1,4 @@
+import { FieldLab } from './FieldLab'
 import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
@@ -256,12 +257,15 @@ function Explorer() {
   )
 }
 export default function ComparePage() {
-  const [view, show] = useState<'compare' | 'review' | 'compute' | 'experiment'>('compare')
+  const [view, show] = useState<'compare' | 'review' | 'compute' | 'experiment' | 'field'>('compare')
   return (
     <div className="lab">
       <header>
         <div className="lab-row">
           <small>THỬ NGHIỆM QA &nbsp; / &nbsp; PHÂN TÍCH SAU KHI ĐO</small>
+          <Link to="/study/session">
+            Đo 30 phút <ArrowUpRight size={16} />
+          </Link>
           <Link to="/study">
             Đo độc lập <ArrowUpRight size={16} />
           </Link>
@@ -281,11 +285,17 @@ export default function ComparePage() {
           <button aria-pressed={view === 'compute'} onClick={() => show('compute')}>
             <Cpu size={17} /> Chi phí xử lý
           </button>
+          <button aria-pressed={view === 'field'} onClick={() => show('field')}>
+            <BarChart3 size={17} /> AlloSat & vai
+          </button>
           <button aria-pressed={view === 'experiment'} onClick={() => show('experiment')}>
             <BarChart3 size={17} /> Độ bền & độ phủ
           </button>
         </div>
       </header>
+      <div hidden={view !== 'field'}>
+        <FieldLab />
+      </div>
       {view === 'compare' && <Explorer />}
       <div hidden={view !== 'review'}>
         <StudyReport />

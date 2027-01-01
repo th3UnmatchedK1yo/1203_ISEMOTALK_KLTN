@@ -7,7 +7,8 @@ cd "$(dirname "$0")/.."
 active=$(systemctl --user show isemotalk-web.service -p WorkingDirectory --value)
 [[ "$active" == "$HOME"/.local/share/isemotalk-web/release-* && -d "$active/node_modules/tsx" ]]
 cmp package-lock.json "$active/package-lock.json" || { echo "The deployed dependency lock differs"; exit 1; }
-export ISEMO_LAB_BUILD=$(git rev-parse --short=12 HEAD)
+ISEMO_LAB_BUILD=$(git rev-parse --short=12 HEAD)
+export ISEMO_LAB_BUILD
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 git archive HEAD server/src shared package.json scripts/mono_pilot.py inference/app/mono_roles.py | tar xf - -C "$tmp"

@@ -262,30 +262,60 @@ function AnalyticsBody({
               </button>
             ))}
           </div>
-          <div className="h-56">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={EMOTIONS.map((e) => ({ emotion: EMOTION_LABEL_VI[e], count: d[group][e] }))}>
-                <CartesianGrid stroke="#263449" strokeDasharray="3 3" vertical={false} />
-                <XAxis dataKey="emotion" tick={{ fontSize: 12, fill: '#94a3b8' }} />
-                <YAxis allowDecimals={false} tick={{ fill: '#94a3b8', fontSize: 12 }} />
-                <Tooltip
-                  contentStyle={{
-                    background: '#131e35',
-                    border: '1px solid #334155',
-                    borderRadius: 10,
-                    color: '#f1f5f9',
-                  }}
-                  itemStyle={{ color: '#f1f5f9' }}
-                  cursor={{ fill: 'rgba(148,163,184,0.08)' }}
-                />
-                <Bar dataKey="count" name="Lượt thoại" fill="#77d7c5" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
+          {EMOTIONS.every((e) => !d[group][e]) ? (
+            <div className="my-3 space-y-2 rounded-xl border p-4 text-sm">
+              <strong>
+                {group === 'humanCustomerEmotion'
+                  ? 'Chưa có nhãn khách hàng do QA xác nhận.'
+                  : 'Chưa đủ dữ liệu để vẽ phân bố cảm xúc của khách.'}
+              </strong>
+              {d.customerCoverage && (
+                <>
+                  <p>
+                    Đầu vào có {d.customerCoverage.unknown} lượt chưa rõ vai. Trong{' '}
+                    {d.customerCoverage.customer} lượt gán cho khách, mô hình từ chối chốt{' '}
+                    {d.customerCoverage.abstained} lượt.
+                  </p>
+                  <p>Còn {d.customerCoverage.pending} lượt của khách cần kiểm tra sau khi cập nhật vai.</p>
+                </>
+              )}
+              <Link className="inline-block text-teal-300 underline" to="/calls">
+                Mở hàng đợi để kiểm tra vai và nghe lại
+              </Link>
+            </div>
+          ) : (
+            <div className="h-56">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={EMOTIONS.map((e) => ({ emotion: EMOTION_LABEL_VI[e], count: d[group][e] }))}>
+                  <CartesianGrid stroke="#263449" strokeDasharray="3 3" vertical={false} />
+                  <XAxis dataKey="emotion" tick={{ fontSize: 12, fill: '#94a3b8' }} />
+                  <YAxis allowDecimals={false} tick={{ fill: '#94a3b8', fontSize: 12 }} />
+                  <Tooltip
+                    contentStyle={{
+                      background: '#131e35',
+                      border: '1px solid #334155',
+                      borderRadius: 10,
+                      color: '#f1f5f9',
+                    }}
+                    itemStyle={{ color: '#f1f5f9' }}
+                    cursor={{ fill: 'rgba(148,163,184,0.08)' }}
+                  />
+                  <Bar dataKey="count" name="Lượt thoại" fill="#77d7c5" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
           <p className="text-xs text-slate-400">
             Mô hình gốc loại ABSTAIN. Sau QA ưu tiên nhãn người duyệt và loại các lượt chưa chốt. Tiêu cực KH
-            sau QA theo số lượt: {formatPercent01(d.finalCustomerNegativeRatio, 1)} (
-            {d.customerEmotion.angry + d.customerEmotion.sad}/{d.usableCustomerUtterances} lượt có nhãn).
+            sau QA theo số lượt{' '}
+            {d.usableCustomerUtterances ? (
+              <>
+                {formatPercent01(d.finalCustomerNegativeRatio, 1)} (
+                {d.customerEmotion.angry + d.customerEmotion.sad}/{d.usableCustomerUtterances} lượt có nhãn).
+              </>
+            ) : (
+              'chưa xác định.'
+            )}
           </p>
         </section>
         <section className={tile}>

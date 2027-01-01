@@ -21,3 +21,20 @@ it('limits suggestions to strong linguistic evidence without mutating speaker go
       roleEvaluation.excludedCalls,
   ).toBe(1200)
 })
+
+import { readFileSync, existsSync } from 'node:fs'
+import { digest } from '../src/experiments/corpus'
+import { samples, preview } from '../../shared/tone'
+it('exposes only decisions bound to the two fixed examples', () => {
+  // Production build regenerates the pinned voices. CI can run offline before the optional preview build.
+  for (const k of ['a', 'b'] as const) {
+    const file = 'public/tone-' + k + '.wav'
+    if (existsSync(file)) expect(digest(readFileSync(file))).toBe(samples[k])
+  }
+  const a = { hash: samples.a, label: 'abstain', text: 'private' }
+  const b = { hash: samples.b, label: 'neutral' }
+  expect(a.hash).toBe(samples.a)
+  expect(preview({ a, b })).toEqual({ a: 'abstain', b: 'neutral' })
+  expect(preview({ a: b, b: a })).toBeNull()
+  expect(preview({ a, b: { ...b, label: 'untrusted' } })).toBeNull()
+})

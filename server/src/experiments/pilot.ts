@@ -1,4 +1,4 @@
-import { proposals as predictRoles } from './roles'
+import { isHeld, metadataDigest, proposals as predictRoles } from './roles'
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -20,7 +20,7 @@ export function funnel(ts: Utterance[]) {
   const kh = ts.filter((t) => t.speaker === 'customer'),
     ok = kh.filter((t) => t.decision === 'AUTO_ACCEPT' && t.fused)
   const moments = detectMoments(ts),
-    cues = collectCues(ts, moments, true)
+    cues = collectCues(ts, moments, true, true)
   return {
     turns: ts.length,
     assigned: ts.filter((t) => t.speaker !== 'unknown').length,
@@ -29,6 +29,7 @@ export function funnel(ts: Utterance[]) {
     negative: ok.filter((t) => ['sad', 'angry'].includes(t.fused!.emotion)).length,
     events: moments.filter((m) => ['escalation', 'sustained_negative'].includes(m.type)).length,
     emotion: cues.filter((t) => t.source === 'emotion').length,
+    prompts: cues.filter((t) => t.reviewOnly).length,
     text: cues.filter((t) => t.source === 'text').length,
   }
 }
@@ -68,7 +69,9 @@ export function audit(root: string, input: string, out: string, truthFile?: stri
     'Expected matching OneVoice kit',
   )
   const { data, csvHash } = readCorpus(root, 'onevoice', 'synthetic')
-  const entries = sample(data, report.n, report.seed)
+  if (report.holdout) check(csvHash === metadataDigest, 'Expected pinned OneVoice held-out pool')
+  const pool = report.holdout ? data.filter((x) => isHeld(x.scenario ?? '')) : data
+  const entries = sample(pool, report.n, report.seed)
   const source = digest(
     JSON.stringify([
       csvHash,
@@ -194,6 +197,7 @@ export function audit(root: string, input: string, out: string, truthFile?: stri
       negative: total('negative'),
       events: total('events'),
       emotion: total('emotion'),
+      prompts: total('prompts'),
       cueCalls: diagnostics.filter((x) => x.emotion > 0).length,
       roleGold: overlap.length,
       roleCompared: assigned.length,
@@ -239,7 +243,7 @@ export function audit(root: string, input: string, out: string, truthFile?: stri
   const mode = truthFile ? 'verified' : 'worker'
   const cases = files.map((x) => {
     const ts = x[mode],
-      cues = collectCues(ts, detectMoments(ts), true)
+      cues = collectCues(ts, detectMoments(ts), true, true)
     return {
       id: x.e.id,
       hash: x.f.hash,

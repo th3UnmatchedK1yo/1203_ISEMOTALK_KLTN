@@ -1,3 +1,4 @@
+import { preview } from '../../shared/tone'
 import { proposeRole } from './experiments/roles'
 import { installLive } from './live'
 import {studyPacket} from './studyPacket'
@@ -75,6 +76,19 @@ export function createApp({ db, config, client, pipeline }: AppDeps) {
   if (config.authDisabled) app.use(cors({ origin: corsOrigin }))
   app.use(express.json({ limit: '5mb' }))
   installAuth(app, db, config)
+  // Public, read-only. No anonymous inference, caller-supplied path or call data.
+  app.get('/demo-tones-v1.json', async (_req,res)=>{
+    res.setHeader('Cache-Control','no-store')
+    try{
+      const file=path.join(config.dataDir,'demo-tones-v1.json')
+      const info=await fs.promises.lstat(file)
+      if(info.isFile() && info.size<1024){
+        const safe=preview(JSON.parse(await fs.promises.readFile(file,'utf8')))
+        if(safe){res.json(safe);return}
+      }
+    }catch{ /* The operator may not have run the synthetic probe yet. */ }
+    res.json(null)
+  })
   // Server-side authorization, not just a hidden button in the UI.
   const requireAdmin = (_req: Request, res: Response, next: NextFunction) => {
     if (config.authDisabled || (res.locals.authUser as AuthUser | undefined)?.role === 'admin') return next()
@@ -421,7 +435,14 @@ export function createApp({ db, config, client, pipeline }: AppDeps) {
   if (process.env.NODE_ENV === 'production' || localDemo) {
     const dist = path.resolve('dist')
     if (!fs.existsSync(path.join(dist, 'index.html'))) throw new Error('Static hosting requires npm run build before start')
-    app.use(express.static(dist, { index: false, fallthrough: true }))
+    app.use(express.static(dist, {
+      index: false, fallthrough: true,
+      setHeaders(res, file) {
+        if (file.endsWith('.html')) res.setHeader('Cache-Control', 'no-cache')
+        if (path.dirname(file) === path.join(dist,'assets') && /-[\w-]{8,}\.(js|css|woff2)$/.test(file))
+          res.setHeader('Cache-Control','public, max-age=31536000, immutable')
+      },
+    }))
     app.use((req, res, next) => {
       if (req.method !== 'GET' || path.extname(req.path) || !req.accepts('html')) return next()
       res.setHeader('Cache-Control', 'no-cache')

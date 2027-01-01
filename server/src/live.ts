@@ -1,3 +1,4 @@
+import { disputedPair } from '../../shared/reviewSignals'
 import express, { type Express, type RequestHandler, type Request, type Response } from 'express'
 import { randomBytes, randomUUID } from 'node:crypto'
 import fs from 'node:fs/promises'
@@ -182,6 +183,7 @@ export function installLive(
               confidence: accepted ? p.fused.confidence : null,
               decision: accepted ? 'AUTO_ACCEPT' : 'ABSTAIN',
               conflict: p.conflictAlert === true,
+              disputed: disputedPair(p),
             }
           }),
         }

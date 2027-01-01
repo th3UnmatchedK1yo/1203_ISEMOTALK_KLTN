@@ -1,3 +1,4 @@
+import { listenReason } from './reviewSignals'
 import { nearby, worsening } from './changePolicy'
 import { collectCues } from './workflow'
 
@@ -11,13 +12,16 @@ export type LiveTurn = {
   emotion: string | null
   decision: 'AUTO_ACCEPT' | 'ABSTAIN'
   conflict: boolean
+  disputed?: boolean
   confidence: number | null
 }
 export const actions = {
   repeat: ['Vấn đề lặp lại', 'Kiểm tra yêu cầu trước và xác nhận khách còn vướng ở bước nào.'],
+  escalate: ['Đề nghị gặp quản lý', 'Xác nhận nhu cầu và kiểm tra điều kiện chuyển cấp theo quy trình.'],
   promise: ['Có lời hẹn', 'Xác nhận thời hạn, người phụ trách và cách liên hệ lại.'],
   check: ['Cần làm rõ', 'Nhắc lại nhu cầu và thống nhất bước tiếp theo với khách.'],
   confirm: ['Xác nhận lại', 'Hỏi khách liệu phương án vừa trao đổi có phù hợp.'],
+  verify: ['Hỏi lại khách', 'Hỏi khách xem phương án đã đáp ứng nhu cầu chưa. Chưa kết luận cảm xúc.'],
   review: ['Để QA nghe lại', 'Giọng và lời bất đồng. Chưa kết luận cảm xúc.'],
 } as const
 export type Action = keyof typeof actions
@@ -26,7 +30,7 @@ export type Decision = {
   at: number
   action: Action
   why: string
-  signal: 'words' | 'change' | 'conflict'
+  signal: 'words' | 'change' | 'conflict' | 'prompt'
 }
 export type Rating = 'useful' | 'wrong' | 'late'
 export const ratings: Record<Rating, string> = { useful: 'Hữu ích', wrong: 'Không phù hợp', late: 'Quá muộn' }
@@ -37,12 +41,17 @@ export function advise(t: LiveTurn, lastCustomer?: LiveTurn): Decision | null {
   if (cue)
     return {
       ...base,
-      action: t.speaker === 'agent' ? 'promise' : cue.reason.includes('nhiều lần') ? 'repeat' : 'check',
+      action:
+        t.speaker === 'agent'
+          ? 'promise'
+          : cue.reason.includes('nhiều lần')
+            ? 'repeat'
+            : cue.reason === 'Đề nghị gặp quản lý'
+              ? 'escalate'
+              : 'check',
       why: cue.reason,
       signal: 'words',
     }
-  if (t.decision === 'ABSTAIN' && t.conflict)
-    return { ...base, action: 'review', why: 'Bất đồng giữa giọng và lời', signal: 'conflict' }
   if (
     t.speaker === 'customer' &&
     t.decision === 'AUTO_ACCEPT' &&
@@ -57,6 +66,10 @@ export function advise(t: LiveTurn, lastCustomer?: LiveTurn): Decision | null {
       why: 'Hai lượt liên tiếp cho thấy cảm xúc chuyển xấu',
       signal: 'change',
     }
+  const prompt = listenReason(t, lastCustomer)
+  if (prompt) return { ...base, action: 'verify', why: prompt, signal: 'prompt' }
+  if (t.decision === 'ABSTAIN' && t.conflict)
+    return { ...base, action: 'review', why: 'Bất đồng giữa giọng và lời', signal: 'conflict' }
   return null
 }
 export function suggest(turns: LiveTurn[]) {

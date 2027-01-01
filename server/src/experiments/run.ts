@@ -87,7 +87,7 @@ function createKit(dir: string, entries: Entry[], results: Assessment[]) {
     const bytes = pcmWav(decode(wavInput(item)))
     check(digest(bytes) === hash && turns, 'Pilot content changed')
     fs.writeFileSync(path.join(staging, 'audio', item.id + '.wav'), bytes, { flag: 'wx', mode: 0o600 })
-    const cues = collectCues(turns, detectMoments(turns), true)
+    const cues = collectCues(turns, detectMoments(turns), true, true)
     const words = turns.map(({ id, text, start, end, speaker }) => ({ id, text, start, end, speaker }))
     const snapshot = digest(JSON.stringify([protocol, item.id, hash, cues, words]))
     return { words, cues, hash, snapshot, duration: (bytes.length - 44) / 32000 }

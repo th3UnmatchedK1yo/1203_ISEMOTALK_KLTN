@@ -123,8 +123,15 @@ def verify(base, asset=None):
         html = get(base, "/", accept="text/html").decode("utf-8", "replace")
         if asset not in ENTRY.findall(html):
             raise ProbeError(f"/: HTML does not load {asset}")
-        if len(get(base, asset, accept="*/*")) <= 1000:
+        entry = get(base, asset, accept="*/*")
+        if len(entry) <= 1000:
             raise ProbeError(f"{asset}: missing or truncated JavaScript")
+        # Validate the actual lazy imports of this release, including on the public origin.
+        names = re.findall(rb"(?:/|^)(LivePage|StudyPage|ComparePage|ShiftPage)-([A-Za-z0-9_-]+)\.js", entry)
+        for page, digest in sorted(set(names)):
+            chunk = "/assets/" + page.decode() + "-" + digest.decode() + ".js"
+            if len(get(base, chunk, accept="*/*")) < 128:
+                raise ProbeError(f"{chunk}: missing or truncated route")
         if json_probe(base, "/api/auth/me", 401).get("code") != "unauthenticated":
             raise ProbeError("/api/auth/me: unexpected 401 response", retry=False)
 
@@ -255,6 +262,7 @@ def deploy(old):
         run("tar", "-xf", "-", "-C", release, stdin=buf)
     env = {k: v for k, v in os.environ.items() if not k.startswith(("ISEMO_", "INFERENCE_", "VITE_", "NODE_"))}
     env.update(npm_config_nodedir=str(NODE), OMP_NUM_THREADS="1", RAYON_NUM_THREADS="2")
+    run(sys.executable, "-I", "scripts/generate_tones.py", env=env, cwd=release)
     run("npm", "ci", "--include=dev", "--no-audit", "--no-fund", env=env, cwd=release)
     run("npm", "run", "check", env=env, cwd=release)
     asset = entry_asset(release)

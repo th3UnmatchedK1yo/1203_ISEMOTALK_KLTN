@@ -1,3 +1,4 @@
+import { ToneDemo, LiveIntro } from './ToneDemo'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
@@ -23,6 +24,8 @@ const chapters = [
   ['example', 'Gợi ý'],
   ['verdict', 'Phiếu QA'],
   ['measure', 'So sánh'],
+  ['tone', 'Nghe thử'],
+  ['assist', 'Live'],
 ] as const
 const [issue, delay, reply, promise] = demo.turns
 const plans = cuePlans(demo.cues, demo.duration)
@@ -311,8 +314,8 @@ export function LandingPage({
           <a className="story-jump" href="#workflow">
             Quy trình QA
           </a>
-          <a className="story-jump" href="#measure">
-            So sánh
+          <a className="story-jump" href="#tone">
+            Nghe thử
           </a>
           <Link className="story-door" to={entry}>
             {signedIn ? 'Vào Studio' : offline ? 'Thử Studio' : 'Đăng nhập'}
@@ -420,6 +423,44 @@ export function LandingPage({
             </small>
           </div>
           <Budget />
+          <a className="story-next" href="#tone">
+            Thử nghe hai ngữ điệu <ArrowDown size={15} />
+          </a>
+        </section>
+        <section id="tone" tabIndex={-1}>
+          <div className="story-copy">
+            <div className="story-kicker">05 · Đổi ngữ điệu</div>
+            <h2>
+              Cùng lời nói,
+              <br />
+              <em>cùng cảm xúc?</em>
+            </h2>
+            <p>Nghe từng giọng, chọn cách hiểu rồi đối chiếu với kết quả của mô hình.</p>
+            <small>
+              Hai cách đọc do eSpeak NG tổng hợp. Không có nhãn cảm xúc chuẩn. Khách truy cập chỉ xem kết quả
+              đã tính sẵn.
+            </small>
+          </div>
+          <ToneDemo />
+          <a className="story-next" href="#assist">
+            Thử hỗ trợ khi đang gọi <ArrowDown size={15} />
+          </a>
+        </section>
+        <section id="assist" tabIndex={-1}>
+          <div className="story-copy">
+            <div className="story-kicker">06 · Hỗ trợ trực tiếp</div>
+            <h2>
+              Khi khách
+              <br />
+              <em>vẫn ở đầu dây.</em>
+            </h2>
+            <p>Chuyển giữa hai lượt để xem gợi ý thay đổi theo lời thoại vừa xuất hiện.</p>
+            <small>
+              Ví dụ này dùng quy tắc Live trên lời thoại dựng sẵn. Trong Studio, nhân viên có thể thử WAV,
+              micro hoặc kết nối hai trình duyệt.
+            </small>
+          </div>
+          <LiveIntro signedIn={signedIn} />
           <a className="story-next" href="#workflow">
             <RotateCcw size={15} /> Xem lại các bước
           </a>

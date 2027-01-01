@@ -15,6 +15,7 @@ it('serves the SPA from a release under ~/.local while keeping hidden files priv
     fs.mkdirSync(path.join(dist, 'assets'), { recursive: true })
     fs.writeFileSync(path.join(dist, 'index.html'), html)
     fs.writeFileSync(path.join(dist, 'assets', 'app.js'), 'export {}')
+    fs.writeFileSync(path.join(dist, 'assets', 'StudyPage-Aabcdefg.js'), 'export {}')
     fs.writeFileSync(path.join(dist, '.private.txt'), 'not public')
     vi.stubEnv('NODE_ENV', 'production')
     vi.stubEnv('ISEMO_PUBLIC_ORIGIN', 'https://studio.example')
@@ -24,10 +25,23 @@ it('serves the SPA from a release under ~/.local while keeping hidden files priv
     t = makeApp()
     cwd.mockRestore()
     await t.api.get('/api/health').expect(200)
-    for (const route of ['/', '/login', '/calls/DEMO-0001']) {
+    for (const route of [
+      '/',
+      '/index.html',
+      '/study',
+      '/live',
+      '/study/session',
+      '/login',
+      '/calls/DEMO-0001',
+    ]) {
       await t.api.get(route).set('Accept', 'text/html').expect('Cache-Control', 'no-cache').expect(200, html)
     }
     await t.api.get('/assets/app.js').expect(200, 'export {}')
+    await t.api
+      .get('/assets/StudyPage-Aabcdefg.js')
+      .expect('Cache-Control', /immutable/)
+      .expect(200)
+    await t.api.get('/assets/stale.js').expect(404)
     await t.api.get('/.private.txt').expect(404)
     await t.api.get('/api/auth/me').expect(401)
   } finally {

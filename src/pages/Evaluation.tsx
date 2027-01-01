@@ -10,9 +10,10 @@ import './evaluation.css'
 
 const pct = (x: number | null) => (x === null ? '—' : (x * 100).toFixed(1) + '%')
 const pp = (x: number | null) => (x === null ? '—' : (x > 0 ? '+' : '') + (100 * x).toFixed(1) + ' điểm %')
-function Pair({ a }: { a: NonNullable<EvaluationRow['attention']> }) {
-  const [ref, setRef] = useState(false)
-  const p = ref ? a.assisted : a.raw
+function Pair({ a, proposed }: { a: NonNullable<EvaluationRow['attention']>; proposed?: EvaluationRow }) {
+  const [mode, setRef] = useState(0)
+  const ref = mode === 1
+  const p = mode === 2 && proposed?.attention ? proposed.attention.raw : ref ? a.assisted : a.raw
   const b = p.budget
   return (
     <section className="ev-section">
@@ -22,12 +23,20 @@ function Pair({ a }: { a: NonNullable<EvaluationRow['attention']> }) {
         lỗi tính là không cảnh báo.
       </p>
       <div className="ev-options">
-        {['Vai từ worker', 'Thử khớp vai từ kịch bản'].map((name, i) => (
-          <button key={name} aria-pressed={ref === !!i} onClick={() => setRef(!!i)}>
-            {name}
-          </button>
-        ))}
+        {['Vai từ worker', 'Thử khớp vai từ kịch bản', ...(proposed ? ['Vai dự đoán từ ASR'] : [])].map(
+          (name, i) => (
+            <button key={name} aria-pressed={mode === i} onClick={() => setRef(i)}>
+              {name}
+            </button>
+          ),
+        )}
       </div>
+      {mode === 2 && proposed && (
+        <p className="ev-warn">
+          Giả thuyết ngoại tuyến trên kịch bản giữ lại · {proposed.customerUsable}/{proposed.customers} lượt
+          khách được tự chốt. Vai dự đoán chưa được xác minh.
+        </p>
+      )}
       {ref && (
         <p className="ev-warn">
           Phân tích phụ. Đã ghép {a.matched} lượt theo từ tương đồng. Có dùng kịch bản tham chiếu, có thể ghép
@@ -329,7 +338,9 @@ export function Evaluation() {
               </div>
             ))}
           </section>
-          {r.attention && <Pair a={r.attention} />}
+          {r.attention && (
+            <Pair key={data.fingerprint} a={r.attention} proposed={data.proposedRows?.[index]} />
+          )}
           {r.ser && <Ser s={r.ser} n={r.n} />}
           <p>
             Phiên bản {data.build} · {data.device} · {data.worker} · seed {data.seed} · Nguồn{' '}

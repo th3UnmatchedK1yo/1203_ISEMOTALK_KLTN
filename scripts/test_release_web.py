@@ -83,6 +83,13 @@ class ReleaseChecks(unittest.TestCase):
         self.assertEqual(self.paths, [HEALTH, "/", ASSET, AUTH] * 2)
         self.assertIn("[PASS] Published " + self.base + " 4972d86c", self.out.getvalue())
 
+    def test_missing_study_chunk_blocks_public_verification(self):
+        self.responses[ASSET] = (200, "text/javascript", "x"*1300 + 'import("./StudyPage-B4Wr65e2.js")')
+        with self.assertRaisesRegex(web.ProbeError, "StudyPage"):
+            web.verify(self.base, ASSET)
+        self.responses["/assets/StudyPage-B4Wr65e2.js"] = (200, "text/javascript", "x"*200)
+        web.verify(self.base, ASSET)
+
     def test_stale_html_then_correct_release(self):
         self.responses["/"] = (200, "text/html", '<script src="/assets/old.js"></script>')
         def recover(delay):

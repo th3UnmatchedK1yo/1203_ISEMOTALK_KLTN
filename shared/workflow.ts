@@ -1,3 +1,4 @@
+import { listenReason, type ReviewTurn } from './reviewSignals'
 // Versioned, neutral call-centre rubric. A transcript hit only asks someone to listen.
 export const STEPS = [
   ['open', 'Chào hỏi và giới thiệu'],
@@ -5,7 +6,12 @@ export const STEPS = [
   ['solution', 'Giải thích hướng xử lý'],
   ['closing', 'Xác nhận kết quả hoặc bước tiếp theo'],
 ] as const
-export const choices = { pass: 'Đạt', miss: 'Chưa đạt', na: 'Không áp dụng', unclear: 'Chưa đủ căn cứ' } as const
+export const choices = {
+  pass: 'Đạt',
+  miss: 'Chưa đạt',
+  na: 'Không áp dụng',
+  unclear: 'Chưa đủ căn cứ',
+} as const
 export const outcomes = {
   resolved: 'Đã giải quyết',
   pending: 'Đang xử lý',
@@ -101,36 +107,60 @@ export function validateSheet(
     return 'Chọn tiêu chí chưa đạt và dẫn chứng trước khi kết luận lỗi.'
   return null
 }
-export type Cue = { id: string; start: number; end: number; reason: string; source: 'text' | 'emotion' | 'flag' }
+export type Cue = {
+  id: string
+  start: number
+  end: number
+  reason: string
+  source: 'text' | 'emotion' | 'flag'
+  reviewOnly?: boolean
+}
 function transcriptCue(speaker: string, phrase: string) {
   if (speaker === 'agent') {
     // A time-bound next step is worth checking even in a calm call.
     const followUp = /(?:^| )sẽ (?:được )?(?:giao|gọi lại|liên hệ lại|phản hồi|gửi|hoàn tiền|xử lý)(?: |$)/u
-    const deadline = /(?:^| )(?:trong|trước|lúc|sau) (?:vòng )?\d+ (?:phút|giờ|ngày|tiếng|hôm)|(?:^| )(?:hôm nay|ngày mai|sáng mai|chiều mai)(?: |$)/u
-    if (followUp.test(phrase) && deadline.test(phrase) && !/(?:không|chưa) (?:chắc |hứa |cam kết )?sẽ /u.test(phrase))
+    const deadline =
+      /(?:^| )(?:trong|trước|lúc|sau) (?:vòng )?\d+ (?:phút|giờ|ngày|tiếng|hôm)|(?:^| )(?:hôm nay|ngày mai|sáng mai|chiều mai)(?: |$)/u
+    if (
+      followUp.test(phrase) &&
+      deadline.test(phrase) &&
+      !/(?:không|chưa) (?:chắc |hứa |cam kết )?sẽ /u.test(phrase)
+    )
       return 'Kiểm tra thời hạn nhân viên đã nêu'
     return null
   }
   if (speaker !== 'customer') return null
   // Remove only the denied request. Preserve a later complaint and unresolved non-receipt.
   phrase = phrase.replace(
-    /(?:^| )(?:không|chưa|chẳng) (?:hề |có |còn )?(?:(?:muốn|cần|yêu cầu|đề nghị|đòi) )?(?:được )?(?:khiếu nại|gặp (?:quản lý|cấp trên)|hoàn tiền)(?= |$)/gu,
-    (span) => /(?:chưa|không) (?:được |có )?hoàn tiền$/u.test(span) ? span : ' ',
+    /(?:^| )(?:không|chưa|chẳng) (?:hề |có |còn )?(?:(?:muốn|cần|yêu cầu|đề nghị|đòi) )?(?:được )?(?:khiếu nại|gặp (?:quản lý|trưởng phòng|cấp trên)|chuyển (?:máy )?(?:cho |gặp )?(?:quản lý|cấp trên)|hoàn tiền)(?= |$)/gu,
+    (span) => (/(?:chưa|không) (?:được |có )?hoàn tiền$/u.test(span) ? span : ' '),
   )
+  phrase = phrase.replace(/(?:^| )(?:không|chưa|chẳng) (?:hề )?(?:bị )?trừ tiền hai lần(?= |$)/gu, ' ')
   if (/gặp (quản lý|trưởng|cấp trên)|chuyển (máy )?(cho |gặp )?(quản lý|cấp trên)/u.test(phrase))
     return 'Đề nghị gặp quản lý'
-  if (/gọi (?:đến )?(?:lần thứ|(?:nhiều|mấy|hai|ba|bốn|năm|sáu|bảy|tám|chín|mười|[2-9]|[1-9]\d+) lần)(?: |$)/u.test(phrase)
-      && !/(?:không|chưa) (?:hề )?gọi /u.test(phrase))
+  if (
+    /gọi (?:đến |cho bên (?:anh|chị|em|bạn) |lại )?(?:lần thứ (?:hai|ba|bốn|năm|sáu|bảy|tám|chín|mười|[2-9]|[1-9]\d+)|(?:nhiều|mấy|hai|ba|bốn|năm|sáu|bảy|tám|chín|mười|[2-9]|[1-9]\d+) lần)(?: |$)/u.test(
+      phrase,
+    ) &&
+    !/(?:không|chưa) (?:hề )?gọi /u.test(phrase)
+  )
     return 'Khách nhắc đến việc gọi nhiều lần'
-  if (/(?:^| )(?:khiếu nại|hoàn tiền|trừ tiền hai lần)(?: |$)/u.test(phrase)) return 'Khiếu nại hoặc yêu cầu kiểm tra'
+  if (
+    /(?:^| )(?:chờ|đợi) (?:nhiều|hai|ba|bốn|năm|[2-9]|[1-9]\d+) lần(?: |$)/u.test(phrase) &&
+    !/(?:chưa|không) (?:phải )?(?:chờ|đợi) /u.test(phrase)
+  )
+    return 'Khách nhắc đến việc chờ nhiều lần'
+  if (/(?:^| )(?:khiếu nại|hoàn tiền|trừ tiền hai lần)(?: |$)/u.test(phrase))
+    return 'Khiếu nại hoặc yêu cầu kiểm tra'
   if (/chưa (được )?(giải quyết|xử lý|nhận)|vẫn (bị|chưa|bắt chờ|phải chờ)|chưa xong/u.test(phrase))
     return 'Có thể còn vướng mắc'
   return null
 }
 export function collectCues(
-  turns: (Turn & { flagged?: boolean })[],
+  turns: (Turn & ReviewTurn & { flagged?: boolean })[],
   moments: { type: string; utteranceIds: string[] }[],
   includeUnassigned = false,
+  withPrompts = false,
 ): Cue[] {
   const hints = new Map<string, string>()
   for (const m of moments) {
@@ -138,6 +168,8 @@ export function collectCues(
     if (m.type === 'escalation') hints.set(m.utteranceIds[m.utteranceIds.length - 1], 'Cảm xúc chuyển xấu')
   }
   const result: Cue[] = []
+  let prev: ReviewTurn | undefined
+  let lastPrompt = -Infinity
   for (const u of turns) {
     if (!Number.isFinite(u.start) || !Number.isFinite(u.end) || u.end <= u.start || u.start < 0) continue
     const phrase = u.text
@@ -145,11 +177,26 @@ export function collectCues(
       .normalize('NFC')
       .replace(/[^\p{L}\p{N}]+/gu, ' ')
     // Unknown roles may expose a phrase to check, never a speaker-specific finding.
-    const hit = includeUnassigned && u.speaker === 'unknown'
-      ? (transcriptCue('customer', phrase) || transcriptCue('agent', phrase))
-        ? 'Từ khóa cần nghe lại · chưa xác định người nói' : null
-      : transcriptCue(u.speaker, phrase)
+    const hit =
+      includeUnassigned && u.speaker === 'unknown'
+        ? transcriptCue('customer', phrase) || transcriptCue('agent', phrase)
+          ? 'Từ khóa cần nghe lại · chưa xác định người nói'
+          : null
+        : transcriptCue(u.speaker, phrase)
+    const extra = withPrompts && u.start - lastPrompt >= 20 ? listenReason(u, prev) : null
+    if (u.speaker === 'customer') prev = u
     const reason = u.flagged ? 'QA đã đánh dấu' : hit || (u.speaker === 'customer' && hints.get(u.id))
+    if (!reason && extra) {
+      result.push({
+        id: u.id,
+        start: u.start,
+        end: u.end,
+        reason: extra,
+        source: 'emotion',
+        reviewOnly: true,
+      })
+      lastPrompt = u.start
+    }
     if (reason)
       result.push({
         id: u.id,
@@ -181,7 +228,11 @@ export function clock(s: number) {
 }
 export function scoreParts(ratio: number | null, escalations: number, sustained: boolean) {
   if (ratio == null) return null
-  return [Math.round(40 * Math.min(ratio / 0.5, 1)), Math.min(escalations, 2) * 10, sustained ? 25 : 0] as const
+  return [
+    Math.round(40 * Math.min(ratio / 0.5, 1)),
+    Math.min(escalations, 2) * 10,
+    sustained ? 25 : 0,
+  ] as const
 }
 
 // Safe for the abbreviated export. Identifiers and time stamps still require access control.

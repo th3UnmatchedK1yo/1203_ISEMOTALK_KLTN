@@ -1,4 +1,5 @@
 """Score opt-in, local Live logs. No network, transcripts, audio or model updates."""
+
 import argparse
 import json
 import math
@@ -9,7 +10,7 @@ from pathlib import Path
 from uuid import UUID
 
 RATINGS = ("useful", "wrong", "late")
-TYPES = ("repeat", "promise", "check", "confirm")
+TYPES = ("repeat", "promise", "check", "confirm", "escalate", "verify")
 
 
 def check(ok):
@@ -26,7 +27,7 @@ def quantile(times, q):
 
 
 def validate(row, seen):
-    check(row["schema"] == "isemotalk.assist.v1" and row["policy"] == "rules-v1")
+    check(row["schema"] == "isemotalk.assist.v1" and row["policy"] in ("rules-v1", "rules-v2"))
     key = row["sessionId"]
     check(str(UUID(key)) == key and key not in seen)
     seen.add(key)
@@ -37,7 +38,7 @@ def validate(row, seen):
     check(all(integer(row[k]) for k in ("seconds", "dropped", "unfinished")))
     times = row["delayMs"]
     check(isinstance(times, list) and len(times) <= 240 and all(integer(n) for n in times))
-    check(row["p50"] == quantile(times, .5) and row["p95"] == quantile(times, .95))
+    check(row["p50"] == quantile(times, 0.5) and row["p95"] == quantile(times, 0.95))
     check(isinstance(row["turns"], list) and isinstance(row["actions"], list))
     check(bool(times) == bool(row["turns"]) and len(times) <= len(row["turns"]))
     check(type(row["fixture"]) is bool if times else row["fixture"] is None)
@@ -52,11 +53,21 @@ def validate(row, seen):
         else:
             check(t["decision"] == "AUTO_ACCEPT" and t["human"] is None)
         turns[t["id"]] = t
+    if row["policy"] == "rules-v2":
+        check(row["outcome"] in ("unknown", "resolved", "pending", "unresolved"))
+        check(
+            isinstance(row["missed"], list)
+            and len(row["missed"]) == len(set(row["missed"]))
+            and set(row["missed"]) <= turns.keys()
+        )
     used = set()
     for a in row["actions"]:
         check(a["id"] in turns and a["id"] not in used and a["at"] == turns[a["id"]]["at"])
         used.add(a["id"])
         check(a["action"] in (*TYPES, "review") and a["feedback"] in (*RATINGS, None))
+        if row["policy"] == "rules-v2":
+            check(a["adopted"] is None or type(a["adopted"]) is bool)
+            check(type(a["confirmed"]) is bool if a["action"] == "promise" else a["confirmed"] is None)
         if a["action"] == "review":
             check(a["feedback"] is None and turns[a["id"]]["conflict"])
 
@@ -64,9 +75,14 @@ def validate(row, seen):
 def rates(actions):
     counts = Counter(a["feedback"] for a in actions)
     n = len(actions) - counts[None]
-    return dict(shown=len(actions), rated=n, missing=counts[None],
-                usefulAmongRated=counts["useful"] / n if n else None,
-                **{r: counts[r] for r in RATINGS})
+    return dict(
+        shown=len(actions),
+        rated=n,
+        missing=counts[None],
+        nuisanceAmongRated=counts["wrong"] / n if n else None,
+        usefulAmongRated=counts["useful"] / n if n else None,
+        **{r: counts[r] for r in RATINGS},
+    )
 
 
 def report(rows):
@@ -75,12 +91,24 @@ def report(rows):
         validate(row, seen)
         source = {True: "mock", False: "worker", None: "no-result"}[row["fixture"]]
         name = "/".join([source, row["mode"], row["roleSource"]])
+        if row["policy"] == "rules-v2":
+            name += "/rules-v2"
         cohorts[name].append(row)
         for t in row["turns"]:
-            if t["decision"] == "ABSTAIN" and t["human"] in (None, "unclear"):
-                queue.append(dict(cohort=name, sessionId=row["sessionId"], turn=t["id"],
-                                  at=t["at"], end=t["end"], conflict=t["conflict"],
-                                  secondOpinion=t["human"] == "unclear"))
+            missed = t["id"] in row.get("missed", [])
+            if missed or (t["decision"] == "ABSTAIN" and t["human"] in (None, "unclear")):
+                queue.append(
+                    dict(
+                        cohort=name,
+                        sessionId=row["sessionId"],
+                        turn=t["id"],
+                        at=t["at"],
+                        end=t["end"],
+                        conflict=t["conflict"],
+                        secondOpinion=t["human"] == "unclear",
+                        missed=missed,
+                    )
+                )
     check(seen)
     result = {}
     for key, group in cohorts.items():
@@ -89,15 +117,27 @@ def report(rows):
         abstain = [t for t in turns if t["decision"] == "ABSTAIN"]
         actions = [a for r in group for a in r["actions"] if a["action"] != "review"]
         result[key] = dict(
-            sessions=len(group), completed=len(times), dropped=sum(r["dropped"] for r in group),
-            unfinished=sum(r["unfinished"] for r in group), p50Ms=quantile(times, .5),
-            p95Ms=quantile(times, .95), turns=len(turns), abstained=len(abstain),
+            sessions=len(group),
+            completed=len(times),
+            dropped=sum(r["dropped"] for r in group),
+            unfinished=sum(r["unfinished"] for r in group),
+            p50Ms=quantile(times, 0.5),
+            p95Ms=quantile(times, 0.95),
+            turns=len(turns),
+            abstained=len(abstain),
             voted=sum(t["human"] is not None for t in abstain),
             unclear=sum(t["human"] == "unclear" for t in abstain),
             feedback=rates(actions),
+            missed=sum(len(r.get("missed", [])) for r in group),
+            decisions=sum(a.get("adopted") is not None for a in actions),
+            used=sum(a.get("adopted") is True for a in actions),
+            confirmedPromises=sum(a.get("confirmed") is True for a in actions),
+            outcomes=dict(Counter(r.get("outcome", "unknown") for r in group)),
             byRule={k: rates([a for a in actions if a["action"] == k]) for k in TYPES},
         )
-    queue.sort(key=lambda x: (not x["conflict"], not x["secondOpinion"], x["sessionId"], x["at"]))
+    queue.sort(
+        key=lambda x: (not x["missed"], not x["conflict"], not x["secondOpinion"], x["sessionId"], x["at"])
+    )
     return {"schema": "isemotalk.assist-summary.v1", "cohorts": result}, queue
 
 

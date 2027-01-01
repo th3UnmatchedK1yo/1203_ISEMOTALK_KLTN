@@ -84,7 +84,7 @@ export function assistedTurns(turns: Utterance[], refs: Reference[]) {
   return { mapped, matched }
 }
 export function cues(turns: Utterance[]) {
-  const hints = collectCues(turns, detectMoments(turns), true)
+  const hints = collectCues(turns, detectMoments(turns), true, true)
   return { C: hints.some((h) => h.source === 'text'), D: hints.length > 0 }
 }
 export type Clip = {
