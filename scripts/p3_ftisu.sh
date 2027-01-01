@@ -17,7 +17,7 @@ ln -s "$active/node_modules" "$tmp/node_modules"
 build=$(git rev-parse HEAD)
 pid=$(systemctl --user show isemotalk-ai.service -p MainPID --value)
 cd "$tmp"
-env -i HOME="$HOME" PATH="$HOME/.local/isemotalk-node-24.24.0/bin:/usr/bin:/bin" LANG=C.UTF-8 \
+env -i P3_LISTEN="${P3_LISTEN:-}" HOME="$HOME" PATH="$HOME/.local/isemotalk-node-24.24.0/bin:/usr/bin:/bin" LANG=C.UTF-8 \
  CUDA_VISIBLE_DEVICES='' HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 PYTHONDONTWRITEBYTECODE=1 \
  OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 TOKENIZERS_PARALLELISM=false \
  nice -n 12 timeout -k 20s 3h python3 -I -B - "$pid" "${1:-cached}" "$build" <<'PY'

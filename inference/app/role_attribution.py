@@ -167,3 +167,79 @@ def align(turns, segments):
         else:
             result.append(int(overlap[1] > overlap[0]))
     return result
+
+
+def contrast(clusters, texts):
+    """Offline challenger. Compare repeated address patterns across voices within one call."""
+    base = attribute(clusters, texts)
+    if "customer" in base and "agent" in base:
+        return base
+    support = [set(), set()]
+    explicit = set()
+    for c, text in zip(clusters, texts, strict=True):
+        if c not in (0, 1):
+            continue
+        phrase = " ".join(re.findall(r"\w+", unicodedata.normalize("NFC", text.lower())))
+        words = set(phrase.split())
+        if len(phrase.split()) < 3:
+            continue
+        role = anchor(text)
+        if role != UNKNOWN:
+            explicit.add(c if role == "agent" else 1 - c)
+        else:
+            role = register_evidence(text)
+        if role == UNKNOWN:
+            if words & {"dạ", "ạ"} and "tôi" not in words:
+                role = "agent"
+            elif "tôi" in words and not words & {"dạ", "ạ"} and "chúng tôi" not in phrase:
+                role = "customer"
+        if role != UNKNOWN:
+            support[c].add((role, phrase))
+    candidates = []
+    for agent in (0, 1):
+        if explicit - {agent}:
+            continue
+        counts = [
+            sum(r == role for r, _ in support[k]) for k, role in [(agent, "agent"), (1 - agent, "customer")]
+        ]
+        errors = sum(map(len, support)) - sum(counts)
+        if min(counts) >= 2 and sum(counts) >= 4 * (errors + 1):
+            candidates.append(agent)
+    if len(candidates) != 1:
+        return base
+    return [UNKNOWN if c not in (0, 1) else "agent" if c == candidates[0] else "customer" for c in clusters]
+
+
+def listening_indices(clusters, turns):
+    """Two non-overlapping windows per cluster, spread across the recording, blinded to role."""
+    chosen = []
+    for c in (0, 1):
+        eligible = [
+            i for i, k in enumerate(clusters) if k == c and 1.2 <= turns[i]["end"] - turns[i]["start"] <= 12
+        ]
+        for pool in (eligible[: len(eligible) // 2], eligible[len(eligible) // 2 :]):
+            valid = [
+                i
+                for i in pool
+                if all(
+                    turns[i]["end"] <= turns[j]["start"] or turns[i]["start"] >= turns[j]["end"]
+                    for j in chosen
+                )
+            ]
+            if not valid:
+                return []
+            chosen.append(max(valid, key=lambda i: min(6, turns[i]["end"] - turns[i]["start"])))
+    return sorted(chosen, key=lambda i: turns[i]["start"])
+
+
+def guided(clusters, indices, answers):
+    """Human-assisted sensitivity only. No assignment if either pair is uncertain or contradictory."""
+    if len(indices) != 4 or len(set(indices)) != 4 or not re.fullmatch("[AC?]{4}", answers):
+        return None
+    votes = [(clusters[i], role) for i, role in zip(indices, answers, strict=True)]
+    if any(votes.count((c, r)) != 2 for c, r in ((0, "A"), (1, "C"))) and any(
+        votes.count((c, r)) != 2 for c, r in ((1, "A"), (0, "C"))
+    ):
+        return None
+    roles = {c: ("agent" if r == "A" else "customer") for c, r in votes}
+    return [roles.get(c, UNKNOWN) for c in clusters]

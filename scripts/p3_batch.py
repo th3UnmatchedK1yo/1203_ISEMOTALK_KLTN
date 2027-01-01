@@ -15,7 +15,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "inference"))
-from app.role_attribution import cluster, orient, attribute
+from app.role_attribution import cluster, orient, attribute, contrast, listening_indices, guided
 from app.adapters.research_audio import decode_research_channels
 
 HOME = Path.home()
@@ -264,13 +264,48 @@ def main(mode, build):
     calls = [*pilot(seen), *uploads(seen)]
     rows = analyze(calls)
     report(rows)
+    print("[P3] experimental contrast", file=log)
+    alt = []
+    for call in calls:
+        labels = call.get("clusters")
+        if labels is None:
+            alt.append(call)
+            continue
+        roles = contrast(labels, [t["text"] for t in call["turns"]])
+        alt.append(dict(call, roles=roles))
+    challenge = analyze(alt)
+    report(challenge)
+    assisted = None
+    mono = calls[-1]
+    if mono.get("clusters") is not None:
+        turns = mono["turns"]
+        labels = mono["clusters"]
+        indices = listening_indices(labels, turns)
+        if indices:
+            windows = [(turns[i]["start"], turns[i]["end"]) for i in indices]
+            token = sha(json.dumps([build, labels, windows, sorted(seen)]).encode())[:12]
+            print("[LISTEN] CALL-0002", token, windows, file=log)
+            answer = os.environ.get("P3_LISTEN", "")
+            if answer:
+                require(answer.startswith(token + "-"))
+                roles = guided(labels, indices, answer[13:])
+                if roles is not None:
+                    assisted = analyze([dict(mono, roles=roles)])[0]["candidate"]
+                    print("[HUMAN-ASSISTED] mono only", assisted, file=log)
+                else:
+                    print("[UNRESOLVED] ambiguous listening result", file=log)
     if mode == "full":
         extra = analyze(list(datahive(seen)))
         report(extra)
         rows.extend(extra)
     require(len(rows) == len(seen) == (12 if mode == "full" else 10))
     out = Path(tempfile.mkdtemp(prefix="p3-", dir=HOME))
-    (out / "metrics.json").write_text(json.dumps(dict(build=build, mode=mode, rows=rows), indent=2))
+    (out / "metrics.json").write_text(
+        json.dumps(
+            dict(build=build, mode=mode, rows=rows, cachedContrast=challenge, humanAssistedMono=assisted),
+            indent=2,
+        )
+    )
     print("[PASS]", mode, len(rows), out.name, file=log)
 
 

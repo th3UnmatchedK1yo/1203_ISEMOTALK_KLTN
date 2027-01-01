@@ -68,3 +68,24 @@ def test_one_sided_evidence_never_assigns_the_opposite_voice():
         "agent",
         "unknown",
     ]
+
+
+def test_offline_contrast_needs_distinct_support_from_both_sides():
+    from app.role_attribution import contrast
+
+    ts = ["Dạ bên này", "tôi vừa tới", "dạ được rồi", "tôi ở đây", "alo"]
+    assert contrast([1, 0, 1, 0, -1], ts) == ["agent", "customer", "agent", "customer", "unknown"]
+    assert contrast([1, 0, 1, 0, -1], [ts[0], ts[1], ts[0], ts[3], ts[4]]) == ["unknown"] * 5
+
+
+def test_blind_listening_and_inconsistent_confirmation():
+    from app.role_attribution import listening_indices, guided
+
+    ids = [0, 1, 1, 0, -1]
+    turns = [dict(start=i * 4, end=i * 4 + 3) for i in range(5)]
+    chosen = listening_indices(ids, turns)
+    assert chosen == [0, 1, 2, 3]
+    assert guided(ids, chosen, "CAAC") == ["customer", "agent", "agent", "customer", "unknown"]
+    for invalid in ("AAAA", "CAA?", "CACA", "CCA"):
+        assert guided(ids, chosen, invalid) is None
+    assert listening_indices([0, 1], turns[:2]) == []
