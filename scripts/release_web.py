@@ -16,6 +16,7 @@ import sys
 import tempfile
 import time
 from contextlib import closing
+from dataclasses import dataclass
 from http.client import HTTPException
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
@@ -85,6 +86,8 @@ def get(base, path, status=200, accept="application/json"):
             if path.startswith("/assets/") and res.headers.get_content_type() not in (
                     "application/javascript", "text/javascript"):
                 raise ProbeError(f"{path}: expected JavaScript")
+            if accept == "text/html" and res.headers.get_content_type() != "text/html":
+                raise ProbeError(f"{path}: expected HTML")
             return res.read(4_000_000)
     except (OSError, HTTPException) as exc:
         reason = exc.reason if isinstance(exc, URLError) else exc
@@ -110,21 +113,47 @@ def json_probe(base, path, status=200):
     return payload
 
 
-def entry_asset(release):
+# Vite emits one lazy module per page. Check the built release on disk
+# (including older releases without a manifest), never URLs supplied by a proxy.
+PAGES = ("StudyPage", "LivePage", "ComparePage", "CallsPage", "CallReviewPage", "AnalyticsPage")
+SHELLS = ("/", "/index.html", "/study", "/live", "/compare", "/calls", "/analytics")
+
+
+@dataclass(frozen=True)
+class ReleaseAssets:
+    entry: str
+    hashes: dict[str, str]
+
+
+def release_assets(release):
     match = ENTRY.search((release / "dist/index.html").read_text(encoding="utf-8"))
     require(match, "Cannot identify JS entry in dist/index.html")
-    return match.group(1)
+    entry = match.group(1)
+    hashes = {}
+    for js in sorted((release / "dist/assets").glob("*.js")):
+        require(re.fullmatch(r"[A-Za-z0-9_.-]+[.]js", js.name), "Unexpected JS filename")
+        body = js.read_bytes()
+        require(0 < len(body) < 4_000_000, f"Invalid JS size for {js.name}")
+        hashes["/assets/" + js.name] = hashlib.sha256(body).hexdigest()
+    require(entry in hashes, "Missing local JS entry")
+    for page in PAGES:
+        require(any(key.startswith("/assets/" + page + "-") for key in hashes),
+                f"Missing local chunk for {page}")
+    return ReleaseAssets(entry, hashes)
 
 
 def verify(base, asset=None):
     if json_probe(base, "/api/health").get("status") != "ok":
         raise ProbeError("/api/health: API is not ready")
     if asset:
-        html = get(base, "/", accept="text/html").decode("utf-8", "replace")
-        if asset not in ENTRY.findall(html):
-            raise ProbeError(f"/: HTML does not load {asset}")
-        if len(get(base, asset, accept="*/*")) <= 1000:
-            raise ProbeError(f"{asset}: missing or truncated JavaScript")
+        for path in SHELLS:
+            html = get(base, path, accept="text/html").decode("utf-8", "replace")
+            if asset.entry not in ENTRY.findall(html):
+                raise ProbeError(f"{path}: HTML does not load {asset.entry}")
+        for path, expected in asset.hashes.items():
+            body = get(base, path, accept="*/*")
+            if hashlib.sha256(body).hexdigest() != expected:
+                raise ProbeError(f"{path}: JavaScript differs from release")
         if json_probe(base, "/api/auth/me", 401).get("code") != "unauthenticated":
             raise ProbeError("/api/auth/me: unexpected 401 response", retry=False)
 
@@ -150,10 +179,10 @@ def verify_active():
     release = Path(prop("WorkingDirectory"))
     match = re.fullmatch(r"release-([0-9a-f]{8})-[A-Za-z0-9_-]+", release.name)
     require(release.parent == STATE and match, "Expected a managed Studio release")
-    asset = entry_asset(release)
+    asset = release_assets(release)
     verify(LOCAL, asset)
     sha = match.group(1)
-    print("[PASS] Local web", sha, asset)
+    print("[PASS] Local web", sha, asset.entry, len(asset.hashes), "JS files")
     verify_public(sha, asset)
 
 
@@ -257,7 +286,7 @@ def deploy(old):
     env.update(npm_config_nodedir=str(NODE), OMP_NUM_THREADS="1", RAYON_NUM_THREADS="2")
     run("npm", "ci", "--include=dev", "--no-audit", "--no-fund", env=env, cwd=release)
     run("npm", "run", "check", env=env, cwd=release)
-    asset = entry_asset(release)
+    asset = release_assets(release)
     preflight(release, asset)
     backup = Path(tempfile.mkdtemp(prefix="backup-", dir=STATE))
     if old is not None:
@@ -283,7 +312,7 @@ def deploy(old):
     except BaseException:
         rollback(old)
         raise
-    print("[PASS] Local web", sha[:8], asset)
+    print("[PASS] Local web", sha[:8], asset.entry, len(asset.hashes), "JS files")
     print("[INFO] To undo the web switch: python3 scripts/release_web.py rollback")
     verify_public(sha, asset)
 

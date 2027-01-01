@@ -1,3 +1,4 @@
+import { importPage } from './lib/pageImport'
 import { AuthProvider, useAuth } from './components/auth/AuthProvider'
 import { LoginPage } from './pages/LoginPage'
 import { LandingPage } from './pages/LandingPage'
@@ -7,12 +8,12 @@ import { AlertTriangle } from 'lucide-react'
 import { AppShell } from './components/layout/AppShell'
 import { UploadModalProvider } from './components/calls/UploadModalContext'
 
-const CallsPage = lazy(() => import('./pages/CallsPage').then((m) => ({ default: m.CallsPage })))
-const CallReviewPage = lazy(() => import('./pages/CallReviewPage').then((m) => ({ default: m.CallReviewPage })))
-const LivePage = lazy(() => import('./pages/LivePage'))
-const ComparePage = lazy(() => import('./pages/ComparePage'))
-const StudyPage = lazy(() => import('./pages/StudyPage'))
-const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage').then((m) => ({ default: m.AnalyticsPage })))
+const CallsPage = lazy(() => importPage('CallsPage', () => import('./pages/CallsPage')).then((m) => ({ default: m.CallsPage })))
+const CallReviewPage = lazy(() => importPage('CallReviewPage', () => import('./pages/CallReviewPage')).then((m) => ({ default: m.CallReviewPage })))
+const LivePage = lazy(() => importPage('LivePage', () => import('./pages/LivePage')))
+const ComparePage = lazy(() => importPage('ComparePage', () => import('./pages/ComparePage')))
+const StudyPage = lazy(() => importPage('StudyPage', () => import('./pages/StudyPage')))
+const AnalyticsPage = lazy(() => importPage('AnalyticsPage', () => import('./pages/AnalyticsPage')).then((m) => ({ default: m.AnalyticsPage })))
 
 function PageFallback() {
   return (

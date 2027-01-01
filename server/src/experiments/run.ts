@@ -9,7 +9,18 @@ import { collectCues } from '../../../shared/workflow'
 import { detectMoments, type Utterance } from '../domain'
 import { HttpInferenceClient, InferenceError, type InferenceClient } from '../inference/client'
 import { pcmWav } from '../pcm'
-import { check, decode, digest, perturb, readCorpus, sample, type Entry } from './corpus'
+import {
+  check,
+  decode,
+  digest,
+  perturb,
+  readCorpus,
+  readExclusions,
+  sample,
+  verifyHoldout,
+  wavInput,
+  type Entry,
+} from './corpus'
 import { observation, originalTurns, summarize, type Outcome } from './metrics'
 
 function write(file: string, data: unknown) {
@@ -28,21 +39,40 @@ export interface Experiment {
   out: string
   build: string
   kit: boolean
+  excludeIds?: ReadonlySet<string>
 }
 export function inventory(opts: Experiment) {
   const { data, csvHash } = readCorpus(opts.root, opts.kind, opts.split)
-  const selected = sample(data, opts.n, opts.seed)
+  const excludeIds = opts.excludeIds ?? new Set<string>()
+  const one = opts.kind === 'onevoice'
+  check(one || !excludeIds.size, 'Use --exclude-ids only with OneVoice')
+  // The original pilot used the pinned snapshot and seed 1203. Increasing n
+  // or changing the evaluation seed must never silently reintroduce it.
+  if (one && opts.n > 8) {
+    check(excludeIds.size > 0, 'OneVoice beyond 8 calls requires --exclude-ids FILE')
+    check(
+      sample(data, 8, 1203).every((t) => excludeIds.has(t.id)),
+      'Missing original pilot IDs in exclusions',
+    )
+  }
+  const selected = sample(data, opts.n, opts.seed, excludeIds)
+  const isolation = excludeIds.size ? verifyHoldout(data, selected, excludeIds) : undefined
+  const external = selected.filter((item) => item.externalSha256)
+  // Fail before touching the worker, including for a bad last sample.
+  if (!isolation) for (const item of external) wavInput(item)
   console.log(
     JSON.stringify({
       available: data.length,
+      isolation,
       selected: selected.length,
+      verifiedExternal: external.length,
       groups: new Set(selected.map((t) => t.group)).size,
       withRoleGuide: selected.filter((t) => t.refs.some((x) => x.speaker === 'customer')).length,
-      attention: opts.kind === 'onevoice' ? selected.filter((t) => t.truth).length : undefined,
+      attention: one && !isolation ? selected.filter((t) => t.truth).length : undefined,
       requests: opts.n * (opts.stress ? conditions.length : 1),
     }),
   )
-  return { selected, csvHash }
+  return { selected, csvHash, isolation }
 }
 function createKit(dir: string, entries: Entry[], results: Assessment[]) {
   check(
@@ -71,7 +101,7 @@ function createKit(dir: string, entries: Entry[], results: Assessment[]) {
   fs.mkdirSync(path.join(staging, 'audio'), { mode: 0o700 })
   const packets = entries.map((item, i) => {
     const { turns, hash } = results[i]
-    const bytes = pcmWav(decode(item.file))
+    const bytes = pcmWav(decode(wavInput(item)))
     check(digest(bytes) === hash && turns, 'Pilot content changed')
     fs.writeFileSync(path.join(staging, 'audio', item.id + '.wav'), bytes, { flag: 'wx', mode: 0o600 })
     const cues = collectCues(turns, detectMoments(turns), true)
@@ -103,7 +133,7 @@ function createKit(dir: string, entries: Entry[], results: Assessment[]) {
 export async function run(opts: Experiment, client: InferenceClient) {
   const { out, build, kind, split, seed, n } = opts
   check(!opts.kit || (n <= 32 && kind === 'onevoice'), 'Use 1–32 synthetic calls for a private pilot')
-  const { selected, csvHash } = inventory(opts)
+  const { selected, csvHash, isolation } = inventory(opts)
   const health = await client.health()
   check(
     health.mode === 'real' &&
@@ -120,7 +150,7 @@ export async function run(opts: Experiment, client: InferenceClient) {
   const fingerprint = digest(
     JSON.stringify([
       csvHash,
-      selected.map((t) => [t.id, digest(fs.readFileSync(t.file))]),
+      selected.map((t) => [t.id, t.externalSha256 ?? digest(fs.readFileSync(t.file))]),
       kind,
       split,
       seed,
@@ -139,6 +169,7 @@ export async function run(opts: Experiment, client: InferenceClient) {
     n,
     build,
     groupCount: new Set(selected.map((t) => t.group)).size,
+    isolation,
   }
   const runId = digest(
     JSON.stringify([
@@ -160,13 +191,21 @@ export async function run(opts: Experiment, client: InferenceClient) {
     fs.mkdirSync(out, { mode: 0o700 })
     write(marker, { ...config, runId, profiles, kit: opts.kit })
   }
+  const idsFile = path.join(out, 'selected-ids.txt')
+  const ids = selected.map((t) => t.id).join('\n') + '\n'
+  if (fs.existsSync(idsFile)) {
+    check(fs.readFileSync(idsFile, 'utf8') === ids, 'Selected IDs changed since the previous run')
+  } else {
+    fs.writeFileSync(idsFile, ids, { flag: 'wx', mode: 0o600 })
+  }
   const buckets = new Map(profiles.map((p) => [p, [] as Assessment[]]))
   const pending = path.join(out, 'chunk-' + randomUUID() + '.wav')
   const seen = new Set<string>()
   let errors = 0
   try {
     for (const [i, item] of selected.entries()) {
-      const pcm = decode(item.file),
+      const input = wavInput(item)
+      const pcm = decode(input),
         pcmHash = digest(pcm)
       check(!seen.has(pcmHash), 'Duplicate decoded recordings in sample')
       seen.add(pcmHash)
@@ -177,7 +216,7 @@ export async function run(opts: Experiment, client: InferenceClient) {
         if (fs.existsSync(file)) {
           record = JSON.parse(fs.readFileSync(file, 'utf8'))
         } else {
-          const wav = pcmWav(perturb(item.file, pcm, cond, parseInt(pcmHash.slice(0, 8), 16) ^ seed))
+          const wav = pcmWav(perturb(input, pcm, cond, parseInt(pcmHash.slice(0, 8), 16) ^ seed))
           fs.writeFileSync(pending, wav, { flag: 'wx', mode: 0o600 })
           let turns: Utterance[] = []
           const t0 = performance.now()
@@ -238,6 +277,7 @@ export async function main() {
   const { values: v } = parseArgs({
     options: {
       inspect: { type: 'boolean' },
+      'exclude-ids': { type: 'string', multiple: true },
       root: { type: 'string' },
       split: { type: 'string' },
       n: { type: 'string', default: '8' },
@@ -272,6 +312,7 @@ export async function main() {
     out: path.resolve(v.out ?? '.'),
     stress: !!v.stress,
     kit: !!v.kit,
+    excludeIds: readExclusions(v['exclude-ids'] ?? []),
     build: process.env.ISEMO_LAB_BUILD ?? 'local',
   }
   if (v.inspect) {

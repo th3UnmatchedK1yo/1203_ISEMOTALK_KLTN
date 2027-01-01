@@ -5,7 +5,7 @@ import path from 'node:path'
 import { stringify } from 'csv-stringify/sync'
 import { pcmWav } from '../src/pcm'
 import { FakeInference } from './helpers'
-import { perturb, readCorpus, sample } from '../src/experiments/corpus'
+import { digest, perturb, readCorpus, sample, wavInput } from '../src/experiments/corpus'
 import { atBudget, observation, originalTurns, references, summarize } from '../src/experiments/metrics'
 import { run, type Experiment } from '../src/experiments/run'
 import { reportSchema } from '../../shared/evaluation'
@@ -93,15 +93,90 @@ it('blocks overlap between splits and validates paths', () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+function sharedBlob(dir: string, wav: string, bytes: Buffer) {
+  const shared = path.join(dir, 'store', 'ab', digest('store:' + wav))
+  const blob = path.join(dir, 'cache', 'blobs', digest(bytes))
+  fs.mkdirSync(path.dirname(shared), { recursive: true })
+  fs.mkdirSync(path.dirname(blob), { recursive: true })
+  fs.writeFileSync(shared, bytes)
+  fs.symlinkSync(path.relative(path.dirname(blob), shared), blob)
+  fs.symlinkSync(path.relative(path.dirname(wav), blob), wav)
+  return { shared, blob }
+}
+it('checks the first OneVoice blob digest before contacting a worker and again before use', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'double-link-'))
+  try {
+    const root = path.join(dir, 'cache', 'snapshots', 'efda4f27a33e')
+    const wav = path.join(root, 'audio', 'g', 'a.wav')
+    fs.mkdirSync(path.dirname(wav), { recursive: true })
+    const bytes = pcmWav(tone())
+    const { shared, blob } = sharedBlob(dir, wav, bytes)
+    fs.writeFileSync(
+      path.join(root, 'metadata.csv'),
+      'file_name,customer_voice_id,needs_attention\naudio/g/a.wav,g,1\n',
+    )
+    const load = () => readCorpus(root, 'onevoice', 'synthetic').data[0]
+    const entry = load()
+    expect(entry.externalSha256).toBe(digest(bytes))
+    expect(wavInput(entry)).toEqual(bytes)
+    fs.writeFileSync(shared, pcmWav(tone(30000)))
+    expect(() => wavInput(entry)).toThrow(/SHA-256 mismatch/)
+    const client = new FakeInference()
+    const health = vi.spyOn(client, 'health')
+    await expect(
+      run(
+        {
+          root,
+          kind: 'onevoice',
+          split: 'synthetic',
+          n: 1,
+          seed: 1203,
+          stress: false,
+          kit: false,
+          out: path.join(dir, 'out'),
+          build: 'test',
+        },
+        client,
+      ),
+    ).rejects.toThrow(/SHA-256 mismatch/)
+    expect(health).not.toHaveBeenCalled()
+    expect(fs.existsSync(path.join(dir, 'out'))).toBe(false)
+    fs.writeFileSync(shared, bytes)
+    for (const target of [
+      shared,
+      path.join(dir, 'cache', 'blobs', 'bad'),
+      path.join(dir, 'cache', 'other', path.basename(blob)),
+    ]) {
+      fs.unlinkSync(wav)
+      if (target !== shared) {
+        fs.mkdirSync(path.dirname(target), { recursive: true })
+        fs.symlinkSync(shared, target)
+      }
+      fs.symlinkSync(target, wav)
+      expect(load).toThrow(/outside the allowed dataset/)
+    }
+    fs.unlinkSync(wav)
+    fs.symlinkSync(blob, wav)
+    fs.writeFileSync(path.join(root, 'gold-clips.csv'), 'path,group,label,split\naudio/g/a.wav,g,sad,dev\n')
+    expect(() => readCorpus(root, 'gold', 'dev')).toThrow(/outside the allowed dataset/)
+    fs.unlinkSync(blob)
+    fs.renameSync(shared, blob)
+    expect(wavInput(load())).toBe(blob)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
 it('runs every transform through the worker contract, resumes without extra calls and isolates the study inputs', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'eval-'))
   try {
-    const root = path.join(dir, 'snapshot')
+    const root = path.join(dir, 'cache', 'snapshots', 'efda4f27a33e')
     const audio = path.join(root, 'audio', 'agent_01')
     fs.mkdirSync(audio, { recursive: true })
     const metadata = [0, 1].map((i) => {
       const wav = i + '.wav'
-      fs.writeFileSync(path.join(audio, wav), pcmWav(tone(32000, 0.1 + i * 0.02)))
+      const bytes = pcmWav(tone(32000, 0.1 + i * 0.02))
+      if (i === 0) fs.writeFileSync(path.join(audio, wav), bytes)
+      else sharedBlob(dir, path.join(audio, wav), bytes)
       return {
         file_name: 'audio/agent_01/' + wav,
         customer_voice_id: 'g' + i,

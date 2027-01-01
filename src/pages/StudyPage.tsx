@@ -1,3 +1,4 @@
+import { usePreventPageReload } from '@/lib/pageImport'
 import { useEffect, useRef, useState } from 'react'
 import { z } from 'zod'
 import { Link, useBlocker } from 'react-router-dom'
@@ -110,6 +111,7 @@ export default function StudyPage() {
     [trial],
   )
   const active = start !== null && !result
+  usePreventPageReload(active)
   const blocker = useBlocker(active)
   useEffect(() => {
     if (blocker.state === 'blocked') {

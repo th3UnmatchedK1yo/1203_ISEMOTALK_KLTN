@@ -1,3 +1,4 @@
+import { usePreventPageReload } from '@/lib/pageImport'
 import { createContext, type ReactNode, useCallback, useContext, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { UploadCallModal, type UploadModalTab } from './UploadCallModal'
@@ -12,6 +13,7 @@ export function UploadModalProvider({ children }: { children: ReactNode }) {
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
   const [defaultTab, setDefaultTab] = useState<UploadModalTab>('upload')
+  usePreventPageReload(open)
   const openRef = useRef(false)
   const triggerRef = useRef<HTMLElement | null>(null)
   const openUploadModal = useCallback((tab: UploadModalTab = 'upload') => {
