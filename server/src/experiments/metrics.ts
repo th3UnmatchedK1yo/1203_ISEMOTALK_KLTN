@@ -1,6 +1,6 @@
 import { type Condition, type EvaluationRow } from '../../../shared/evaluation'
-import { collectCues } from '../../../shared/workflow'
-import { EMOTIONS, detectMoments, type Emotion, type Speaker, type Utterance } from '../domain'
+import { policyCues } from '../../../shared/decisionPolicy'
+import { EMOTIONS, type Emotion, type Speaker, type Utterance } from '../domain'
 import { validateAnalyzeResult, type AnalyzeResult } from '../inference/client'
 
 export function originalTurns(r: AnalyzeResult): Utterance[] {
@@ -84,7 +84,7 @@ export function assistedTurns(turns: Utterance[], refs: Reference[]) {
   return { mapped, matched }
 }
 export function cues(turns: Utterance[]) {
-  const hints = collectCues(turns, detectMoments(turns), true)
+  const hints = policyCues(turns)
   return { C: hints.some((h) => h.source === 'text'), D: hints.length > 0 }
 }
 export type Clip = {

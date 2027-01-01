@@ -1,3 +1,4 @@
+import { escalation, sustained, windows } from '../../shared/decisionPolicy'
 import { scoreParts } from '../../shared/workflow'
 // Domain model + pure logic shared by pipeline, review and analytics.
 // Nothing in this file touches the database or the network.
@@ -123,7 +124,6 @@ export interface Moment {
 }
 
 export const isNegative = (e: Emotion | null | undefined): boolean => e === 'sad' || e === 'angry'
-const severity = (e: Emotion): number => (e === 'angry' ? 2 : e === 'sad' ? 1 : 0)
 
 export function computeAgreement(
   acoustic: Prediction | null,
@@ -168,9 +168,8 @@ const CONF_RECOVERY = 0.5
 const CONF_HIGH = 0.85
 // Provisional review policy. Never infer call priority from a minority of labelled speech.
 export const MIN_CUSTOMER_COVERAGE = 0.5
-const SUSTAINED_MIN_SECONDS = 20
 // A brief pause can separate two customer turns. Silence never adds speech time.
-export const MAX_NEGATIVE_GAP_SECONDS = 3
+export const MAX_NEGATIVE_GAP_SECONDS = windows.gap
 
 type Interval = Pick<Utterance, 'start' | 'end'>
 function validInterval(u: Interval) {
@@ -224,9 +223,9 @@ export function detectMoments(utterances: Utterance[]): Moment[] {
     if (!usablePrediction(prev) || !usablePrediction(cur) || !validInterval(prev) || !validInterval(cur)) continue
     const p = prev.fused!
     const c = cur.fused!
-    if (c.emotion === p.emotion) continue
+    if (cur.start-prev.end> windows.change || prev.textEdited || cur.textEdited || c.emotion === p.emotion) continue
 
-    if (isNegative(c.emotion) && severity(c.emotion) > severity(p.emotion) && c.confidence >= CONF_STRONG) {
+    if (escalation(prev,cur)) {
       moments.push({
         id: `escalation:${cur.id}`,
         type: 'escalation',
@@ -262,12 +261,7 @@ export function detectMoments(utterances: Utterance[]): Moment[] {
     }
   }
 
-  let run: Utterance[] = []
-  let runEnd = 0
-  function flush(splitByGap = false) {
-    if (run.length === 0) return
-    const seconds = spokenSeconds(run)
-    if (seconds >= SUSTAINED_MIN_SECONDS) {
+  for (const {turns:run,seconds,end:runEnd,splitByGap} of sustained(arc)) {
       // A shortened prefix must not inherit a review of a longer, pre-upgrade span.
       const id = 'sustained_negative:' + run[0].id + (splitByGap ? ':' + run[run.length - 1].id : '')
       moments.push({
@@ -279,16 +273,6 @@ export function detectMoments(utterances: Utterance[]): Moment[] {
         utteranceIds: run.map(u => u.id),
       })
     }
-    run = []
-    runEnd = 0
-  }
-  for (const u of arc) {
-    if (!validInterval(u) || !isNegative(modelLabel(u))) { flush(); continue }
-    if (run.length && u.start - runEnd > MAX_NEGATIVE_GAP_SECONDS) flush(true)
-    run.push(u)
-    runEnd = Math.max(runEnd, u.end)
-  }
-  flush()
 
   // Acoustic vs lexical conflict (uses JSD conflictAlert when present, legacy fallback otherwise)
   for (const u of ordered) {

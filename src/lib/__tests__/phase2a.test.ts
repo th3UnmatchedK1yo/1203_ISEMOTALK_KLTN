@@ -391,3 +391,11 @@ describe('Phase 2A API client', () => {
     assert.equal(calls[5].init?.method, 'POST')
   })
 })
+
+it('keeps quiet P2 abstentions unresolved without prompting until edited or conflicting', () => {
+  const t = makeUtterance({decision:'ABSTAIN',conformalSet:['neutral','happy'],conflictAlert:false,jsdCrossModal:0.2,textEdited:false,review:{decision:null,emotion:null,note:''}})
+  assert.equal(isPendingResolution(t),false)
+  assert.equal(resolveFinalEmotion(t),null)
+  assert.equal(isPendingResolution({...t,textEdited:true}),true)
+  assert.equal(isPendingResolution({...t,jsdCrossModal:0.26}),true)
+})

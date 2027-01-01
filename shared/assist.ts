@@ -1,4 +1,5 @@
-import { collectCues } from './workflow'
+import { policyCues, decisionPolicy } from './decisionPolicy'
+import type { Cue } from './workflow'
 
 export type Role = 'customer' | 'agent' | 'unknown'
 export type LiveTurn = {
@@ -10,6 +11,10 @@ export type LiveTurn = {
   emotion: string | null
   decision: 'AUTO_ACCEPT' | 'ABSTAIN'
   conflict: boolean
+  conformalSet?: string[] | null
+  jsdCrossModal?: number | null
+  action?: string
+  reason?: string
   confidence: number | null
 }
 export const actions = {
@@ -17,7 +22,7 @@ export const actions = {
   promise: ['Có lời hẹn', 'Xác nhận thời hạn, người phụ trách và cách liên hệ lại.'],
   check: ['Cần làm rõ', 'Nhắc lại nhu cầu và thống nhất bước tiếp theo với khách.'],
   confirm: ['Xác nhận lại', 'Hỏi khách liệu phương án vừa trao đổi có phù hợp.'],
-  review: ['Để QA nghe lại', 'Giọng và lời bất đồng. Chưa kết luận cảm xúc.'],
+  review: ['Để QA nghe lại', 'Cần xác minh. Chưa kết luận cảm xúc.'],
 } as const
 export type Action = keyof typeof actions
 export type Decision = {
@@ -25,54 +30,31 @@ export type Decision = {
   at: number
   action: Action
   why: string
-  signal: 'words' | 'change' | 'conflict'
+  signal: 'words' | 'change' | 'conflict' | 'risk'
 }
 export type Rating = 'useful' | 'wrong' | 'late'
 export const ratings: Record<Rating, string> = { useful: 'Hữu ích', wrong: 'Không phù hợp', late: 'Quá muộn' }
-const severity = (e: string | null) => (e === 'angry' ? 2 : e === 'sad' ? 1 : 0)
-
-// A causal policy. Abstentions can place a private review marker, never a claim about a customer.
-export function advise(t: LiveTurn, lastCustomer?: LiveTurn): Decision | null {
-  const cue = collectCues([t], [], true)[0]
-  const base = { id: t.id, at: t.start }
-  if (cue)
+function card(t: LiveTurn, cue: Cue): Decision {
+  const base = { id: t.id, at: t.start, why: cue.reason }
+  if (cue.source === 'text')
     return {
       ...base,
       action: t.speaker === 'agent' ? 'promise' : cue.reason.includes('nhiều lần') ? 'repeat' : 'check',
-      why: cue.reason,
       signal: 'words',
     }
-  if (t.decision === 'ABSTAIN' && t.conflict)
-    return { ...base, action: 'review', why: 'Bất đồng giữa giọng và lời', signal: 'conflict' }
-  if (
-    t.speaker === 'customer' &&
-    t.decision === 'AUTO_ACCEPT' &&
-    lastCustomer?.decision === 'AUTO_ACCEPT' &&
-    t.start >= lastCustomer.start &&
-    t.start - lastCustomer.end <= 30 &&
-    severity(t.emotion) > severity(lastCustomer.emotion) &&
-    (t.confidence ?? 0) >= 0.6
+  if (cue.kind === 'D_risk_review')
+    return { ...base, action: 'review', signal: decisionPolicy(t).conflict ? 'conflict' : 'risk' }
+  return { ...base, action: 'confirm', signal: 'change' }
+}
+export function advise(t: LiveTurn, lastCustomer?: LiveTurn): Decision | null {
+  const cue = policyCues(lastCustomer ? [lastCustomer, t] : [t]).find(
+    (c) => c.id === t.id && c.start === t.start,
   )
-    return {
-      ...base,
-      action: 'confirm',
-      why: 'Hai lượt liên tiếp cho thấy cảm xúc chuyển xấu',
-      signal: 'change',
-    }
-  return null
+  return cue ? card(t, cue) : null
 }
 export function suggest(turns: LiveTurn[]) {
-  const last = new Map<Action, number>(),
-    items: Decision[] = []
-  let prev: LiveTurn | undefined
-  for (const t of turns) {
-    const d = advise(t, prev)
-    if (t.speaker === 'customer') prev = t
-    if (!d || d.at - (last.get(d.action) ?? -Infinity) < 20) continue
-    last.set(d.action, d.at)
-    items.push(d)
-  }
-  return items
+  const byKey = new Map(turns.map((t) => [t.id + '@' + t.start, t]))
+  return policyCues(turns).map((c) => card(byKey.get(c.id + '@' + c.start)!, c))
 }
 export function quantile(ms: number[], q: number) {
   if (!ms.length) return null

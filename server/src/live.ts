@@ -1,3 +1,4 @@
+import { decisionPolicy } from '../../shared/decisionPolicy'
 import express, { type Express, type RequestHandler, type Request, type Response } from 'express'
 import { randomBytes, randomUUID } from 'node:crypto'
 import fs from 'node:fs/promises'
@@ -173,6 +174,7 @@ export function installLive(
           mode: result.provenance,
           turns: result.utterances.map((u) => {
             const p = predictions.get(u.id)!
+            const policy=decisionPolicy(p)
             const accepted = p.decision === 'AUTO_ACCEPT'
             return {
               text: u.text,
@@ -181,7 +183,11 @@ export function installLive(
               emotion: accepted ? p.fused.emotion : null,
               confidence: accepted ? p.fused.confidence : null,
               decision: accepted ? 'AUTO_ACCEPT' : 'ABSTAIN',
-              conflict: p.conflictAlert === true,
+              conflict: policy.conflict,
+              conformalSet:p.conformalSet??null,
+              jsdCrossModal:p.jsdCrossModal??null,
+              action:policy.action,
+              reason:policy.reason,
             }
           }),
         }

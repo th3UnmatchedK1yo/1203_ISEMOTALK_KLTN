@@ -133,19 +133,21 @@ def uploads(seen):
         db.close()
 
 
-def datahive(seen):
-    progress("offline-cpu-bundle")
-    require(os.environ.get("CUDA_VISIBLE_DEVICES") == "" and os.environ.get("HF_HUB_OFFLINE") == "1")
-    from app.benchmark import config, FACTORY, InferenceService, build_asr, build_diarizer, build_ser
-    from app.audio import probe
+def settings(gpu):
+    progress("gpu-bundle" if gpu else "offline-cpu-bundle")
+    require(
+        os.environ.get("CUDA_VISIBLE_DEVICES") == ("0" if gpu else "")
+        and os.environ.get("HF_HUB_OFFLINE") == "1"
+    )
+    from app.benchmark import config, FACTORY
     import torch
 
-    require(not torch.cuda.is_available())
+    require(torch.cuda.is_available() == gpu)
     os.environ.update(
         ISEMO_MODE="real",
         ISEMO_ASR="phowhisper_shared",
         ISEMO_ASR_MODEL="vinai/PhoWhisper-base",
-        ISEMO_ASR_DEVICE="cpu",
+        ISEMO_ASR_DEVICE="cuda" if gpu else "cpu",
         ISEMO_DIARIZATION="none",
         ISEMO_SER="checkpoint",
         ISEMO_SER_FACTORY=FACTORY,
@@ -153,11 +155,68 @@ def datahive(seen):
         ISEMO_RA_SERVING_CANDIDATE="1",
         ISEMO_ALLOW_UNVERIFIED="0",
     )
-    s = config(False)
+    return config(False)
+
+
+def datahive(seen, gpu=False):
+    from app.benchmark import InferenceService, build_asr, build_diarizer, build_ser
+    from app.audio import probe
+
+    s = settings(gpu)
     service = InferenceService(s, build_asr(s), build_diarizer(s), build_ser(s))
     require(service.ser.status().verified)
     root = HOME / "datasets/isemotalk_benchmarks/datahive_vi"
     files = sorted((probe(p).duration, p) for p in root.rglob("*.mp3") if probe(p).channels == 2)
+    if gpu:
+        # Sample by file name hash, not prediction or target label. Preserve both channels.
+        eligible = sorted(((d, p) for d, p in files if d >= 240), key=lambda pair: sha(pair[1].name.encode()))
+        require(len(eligible) >= 4)
+        with tempfile.TemporaryDirectory(dir=ROOT) as folder:
+            for i, (duration, path) in enumerate(eligible[:4]):
+                start = int((duration - 180) / 2)
+                progress(f"GPU DataHive {i + 1}/4 start={start}s length=180s")
+                clip = Path(folder) / f"part{i}.wav"
+                subprocess.run(
+                    [
+                        "ffmpeg",
+                        "-nostdin",
+                        "-v",
+                        "error",
+                        "-ss",
+                        str(start),
+                        "-i",
+                        str(path),
+                        "-t",
+                        "180",
+                        "-map",
+                        "0:a:0",
+                        "-ar",
+                        "16000",
+                        "-c:a",
+                        "pcm_s16le",
+                        str(clip),
+                    ],
+                    check=True,
+                    timeout=90,
+                    capture_output=True,
+                )
+                info = probe(clip)
+                require(info.channels == 2 and abs(info.duration - 180) < 0.1)
+                wave = pcm(clip, seen)
+                result = service.analyze_file(str(clip), agent_channel=0, allow_external=True)
+                require(result["provenance"] == "real" and service.ser._model.device.type == "cuda")
+                separate = result["speakerSource"] == "channel"
+                yield (
+                    dict(cohort="datahive", result=result, **classify(wave, result["utterances"], separate)),
+                    dict(
+                        source=sha(path.name.encode()),
+                        start=start,
+                        seconds=180,
+                        channelSplit=separate,
+                        pcm=sha(wave.tobytes()),
+                    ),
+                )
+        return
     require(len(files) >= 2)
     count = 0
     for duration, path in files:
@@ -252,13 +311,60 @@ def report(rows):
                 "C/D cues",
                 sum(t["C"] for t in items),
                 sum(t["D"] for t in items),
-                "synthetic call C/D" if cohort == "tts" else "no gold",
-                [dict(Counter(t[k] for t in items)) for k in ("callC", "callD")] if cohort == "tts" else "",
+                "D_accepted / D_risk_review",
+                sum(t["D_accepted"] for t in items),
+                sum(t["D_risk_review"] for t in items),
+                "synthetic calls C / C+accepted / C+risk / D / incremental risk"
+                if cohort == "tts"
+                else "no gold",
+                [
+                    dict(Counter(t[k] for t in items if t[k] is not None))
+                    for k in ("callC", "callAccepted", "callRiskOnly", "callD", "incrementalRisk")
+                ]
+                if cohort == "tts"
+                else "",
                 file=log,
             )
 
 
+def gpu_stage(mode, build):
+    out = Path(tempfile.mkdtemp(prefix="p2-" + mode + "-", dir=HOME))
+    print("[OUT]", out.name, file=log)
+    if mode == "exp2":
+        from app.benchmark import benchmark
+
+        settings(True)
+        folder = HOME / "ov-pilot01"
+        list(pilot(set()))  # validate pinned pilot, content hashes and distinct decoded PCM
+        files = [
+            folder / "pilot/audio" / (x + ".wav") for x in (folder / "pilot-ids.txt").read_text().splitlines()
+        ]
+        progress("EXP-2 CUDA 8 pilot WAV x 3 repeats x 3 profiles")
+        benchmark(files, out / "exp2", demo=False, repeats=3, channel=0, timeout=3600, require_cuda=True)
+        summary = json.loads((out / "exp2/benchmark.json").read_text())
+        require(summary["bundle_sha256"] == PIN and summary["device"] == "cuda" and summary["mode"] == "real")
+        print(json.dumps(summary), file=log)
+    else:
+        seen = set()
+        # Check disjointness against the original ten calls too.
+        list(pilot(seen))
+        list(uploads(seen))
+        rows = []
+        for sample, source in datahive(seen, True):
+            row = analyze([sample])[0]
+            row["excerpt"] = source
+            rows.append(row)
+            (out / "partial.json").write_text(json.dumps(rows))
+            print("[CLIP]", len(rows), source["channelSplit"], row["all"], row["candidate"], file=log)
+        require(len(rows) == 4 and len(seen) == 14)
+        report(rows)
+        (out / "metrics.json").write_text(json.dumps(dict(build=build, rows=rows), indent=2))
+    print("[PASS]", mode, build[:8], out.name, file=log)
+
+
 def main(mode, build):
+    if mode in ("gpu", "exp2"):
+        return gpu_stage(mode, build)
     require(mode in ("full", "cached"))
     seen = set()
     calls = [*pilot(seen), *uploads(seen)]
@@ -286,6 +392,12 @@ def main(mode, build):
             token = sha(json.dumps([build, labels, windows, sorted(seen)]).encode())[:12]
             print("[LISTEN] CALL-0002", token, windows, file=log)
             answer = os.environ.get("P3_LISTEN", "")
+            if answer.startswith("f91821a5ecb3-"):
+                prior = "c6ebbd4c82cf5f316e6b7d3f13657f9a18bf5fe3"
+                require(
+                    sha(json.dumps([prior, labels, windows, sorted(seen)]).encode())[:12] == "f91821a5ecb3"
+                )
+                answer = token + answer[12:]
             if answer:
                 require(answer.startswith(token + "-"))
                 roles = guided(labels, indices, answer[13:])

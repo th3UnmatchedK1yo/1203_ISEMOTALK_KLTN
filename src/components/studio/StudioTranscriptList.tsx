@@ -1,3 +1,4 @@
+import {decisionPolicy} from '../../../shared/decisionPolicy'
 import { useEffect, useMemo, useState } from 'react'
 import {
   AlertTriangle,
@@ -306,7 +307,7 @@ export function StudioTranscriptList({
 
                     {u.decision === 'ABSTAIN' && (
                       <span className="badge-abstain rounded px-1.5 py-0.5 text-xs font-medium">
-                        ABSTAIN · {verdict.pending ? 'Chờ QA' : 'Đã có verdict QA'} · {formatConformalSetVi(u.conformalSet)}
+                        ABSTAIN · {u.review.decision?'Đã có verdict QA':verdict.pending ? decisionPolicy(u).action==='risk_review'?'Xác minh rủi ro':'Chờ QA' : 'Ưu tiên thấp · chưa kết luận'} · {formatConformalSetVi(u.conformalSet)}
                       </span>
                     )}
 

@@ -1,5 +1,5 @@
-import { collectCues } from '../../../shared/workflow'
-import { detectMoments, type Utterance, type Speaker } from '../domain'
+import { policyCues } from '../../../shared/decisionPolicy'
+import { type Utterance, type Speaker } from '../domain'
 import { assistedTurns, references, originalTurns } from './metrics'
 import type { AnalyzeResult } from '../inference/client'
 
@@ -30,9 +30,11 @@ function stats(ts: Utterance[]) {
   }
 }
 export function measure(ts: Utterance[], truth?: boolean) {
-  const hints = collectCues(ts, detectMoments(ts), true)
+  const hints = policyCues(ts)
   const C = hints.filter((h) => h.source === 'text').length,
     D = hints.length
+  const D_accepted = hints.filter((h) => h.kind === 'D_accepted').length
+  const D_risk_review = hints.filter((h) => h.kind === 'D_risk_review').length
   const check = (n: number) => (truth === undefined ? null : n ? (truth ? 'tp' : 'fp') : truth ? 'fn' : 'tn')
   return {
     unknown: ts.filter((t) => t.speaker === 'unknown').length,
@@ -40,6 +42,11 @@ export function measure(ts: Utterance[], truth?: boolean) {
     C,
     D,
     added: D - C,
+    D_accepted,
+    D_risk_review,
+    callAccepted: check(C + D_accepted),
+    callRiskOnly: check(C + D_risk_review),
+    incrementalRisk: C + D_accepted === 0 && D_risk_review > 0 ? check(D_risk_review) : null,
     callC: check(C),
     callD: check(D),
   }

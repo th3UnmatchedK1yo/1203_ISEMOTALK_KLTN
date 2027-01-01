@@ -252,7 +252,7 @@ export function EvidenceInspector({
           {utterance.decision === 'ABSTAIN' && <div>{getAbstainReasonLabelVi(utterance.abstainReason)}</div>}
           {utterance.decision === 'ABSTAIN' && (
             <div className="text-amber-300">
-              {verdict.pending ? 'Top-1 chỉ là bằng chứng tham khảo; cần QA chốt nhãn.' : 'Quyết định ABSTAIN gốc được giữ nguyên; kết luận QA hiển thị riêng.'}
+              {!utterance.review.decision && !verdict.pending ? 'Ưu tiên thấp · chưa kết luận cảm xúc.' : verdict.pending ? 'Top-1 chỉ là bằng chứng tham khảo; cần QA chốt nhãn.' : 'Quyết định ABSTAIN gốc được giữ nguyên; kết luận QA hiển thị riêng.'}
             </div>
           )}
         </div>
