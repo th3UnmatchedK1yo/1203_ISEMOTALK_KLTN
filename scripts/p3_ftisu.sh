@@ -6,7 +6,9 @@ cd "$(dirname "$0")/.."
 active=$(systemctl --user show isemotalk-web.service -p WorkingDirectory --value)
 [[ "$active" == "$HOME"/.local/share/isemotalk-web/release-* && -d "$active/node_modules/tsx" ]]
 cmp package-lock.json "$active/package-lock.json"
-exec 9>"$HOME/.local/share/isemotalk-web/experiment.lock"
+lock=experiment
+if [[ ${1:-cached} == cached ]]; then lock=p3-cache; fi
+exec 9>"$HOME/.local/share/isemotalk-web/$lock.lock"
 flock -n 9 || { echo '[STOP] Another experiment is running'; exit 1; }
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT

@@ -35,3 +35,13 @@ def test_spectral_keeps_uncertain_roles_anonymous():
     segs[0].text = "Tôi muốn hỏi"
     segs[1].text = "Cho em xin mã"
     assert dz.diarize(x, 16000, segs) == ["customer", "agent"] * 3
+
+
+def test_conflicting_clusters_do_not_propagate_local_evidence():
+    from app.role_attribution import attribute
+
+    text = ["Đơn hàng của tôi", "Em xin xác nhận", "Dạ", "Em sẽ kiểm tra", "Tôi muốn hỏi"]
+    assert attribute([0, 0, 1, 1, -1], text) == ["customer", "agent", "unknown", "agent", "unknown"]
+    assert attribute([0, 1], ["Tôi muốn hỏi", "Dạ"]) == ["unknown"] * 2
+    assert anchor("Em xin chào tôi muốn đổi") == "unknown"
+    assert anchor("Bên em còn hàng không") == "unknown"

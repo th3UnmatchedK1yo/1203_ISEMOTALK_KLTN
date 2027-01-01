@@ -13,15 +13,13 @@ def anchor(text):
     t = " " + " ".join(re.findall(r"\w+", unicodedata.normalize("NFC", text.lower()))) + " "
     # Role-specific service language only. Do not look at complaint, sentiment or priority labels.
     agent = re.search(
-        r" (?:tổng đài .{0,35}xin (?:chào|nghe)|em (?:có thể |xin phép )?(?:hỗ trợ|kiểm tra cho)|bên em|anh chị vui lòng|cho em xin (?:mã|số|thông tin)|quý khách) ",
+        r" (?:tổng đài .{0,35}xin (?:chào|nghe)|em (?:có thể |xin phép )?(?:hỗ trợ|kiểm tra cho)|bên em (?:sẽ|đã|đang|có thể)|(?:anh|chị|anh chị) vui lòng|cho em xin (?:mã|số|thông tin)|quý khách|em xin (?:chào|phép|xác nhận|ghi nhận)|em (?:sẽ|đang) (?:kiểm tra|hỗ trợ|chuyển)|(?:anh|chị) (?:cho em|cung cấp giúp em)|em có thể giúp gì) ",
         t,
     )
     customer = re.search(
-        r" (?:(?:anh|chị|tôi|mình) (?:muốn hỏi|gọi (?:để|đến)|đặt (?:hàng|đơn)|có (?:đặt|mua))|bên (?:bạn|em) (?:kiểm tra|xem) giúp (?:tôi|anh|chị)|(?:kiểm tra|xem) (?:giúp|giùm) (?:tôi|mình)) ",
+        r" (?:(?:anh|chị|tôi|mình) (?:muốn (?:hỏi|biết|đổi|đặt|mua|đăng ký|hủy)|cần (?:hỏi|đổi|đặt|mua|đăng ký)|gọi (?:để|đến)|đặt (?:hàng|đơn)|có (?:đặt|mua))|bên (?:bạn|em) (?:kiểm tra|xem) giúp (?:tôi|anh|chị)|(?:kiểm tra|xem|tra cứu|hỗ trợ|giải thích|tư vấn) (?:giúp|giùm|cho) (?:tôi|mình)|(?:đơn hàng|tài khoản|hợp đồng|thuê bao|chuyến bay) của (?:tôi|mình)|(?:em|bạn) (?:kiểm tra|xem|tra cứu|tư vấn) (?:giúp|giùm) (?:anh|chị)) ",
         t,
     )
-    if customer and re.search(r" bên em (?:kiểm tra|xem) giúp (?:tôi|anh|chị) ", t):
-        agent = None
     if bool(agent) == bool(customer):
         return UNKNOWN
     return "agent" if agent else "customer"
@@ -40,6 +38,21 @@ def orient(clusters, texts):
         return [UNKNOWN] * len(clusters)
     agent = votes.pop()
     return [UNKNOWN if c not in (0, 1) else "agent" if c == agent else "customer" for c in clusters]
+
+
+def attribute(clusters, texts):
+    """Keep local evidence when there is no unique call-level mapping.
+
+    Never propagate contradictory votes. Short or acoustically rejected segments
+    remain unknown. A single one-sided service phrase does not orient a call.
+    """
+    result = orient(clusters, texts)
+    if any(role != UNKNOWN for role in result):
+        return result
+    local = [anchor(t) if c in (0, 1) else UNKNOWN for c, t in zip(clusters, texts, strict=True)]
+    if {"agent", "customer"}.issubset(local):
+        return local
+    return result
 
 
 def vector(x, sr):

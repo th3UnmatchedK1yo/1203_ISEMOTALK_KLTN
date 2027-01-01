@@ -15,7 +15,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "inference"))
-from app.role_attribution import cluster, orient
+from app.role_attribution import cluster, orient, attribute
 from app.adapters.research_audio import decode_research_channels
 
 HOME = Path.home()
@@ -55,7 +55,9 @@ def classify(wave, ts, channels=False):
         if channels
         else cluster(wave, 16000, [SimpleNamespace(start=t["start"], end=t["end"]) for t in ts])
     )
-    return dict(roles=orient(labels, [t["text"] for t in ts]), clustered=sum(c >= 0 for c in labels))
+    texts = [t["text"] for t in ts]
+    roles = orient(labels, texts) if channels else attribute(labels, texts)
+    return dict(roles=roles, clustered=sum(c >= 0 for c in labels))
 
 
 def pilot(seen):

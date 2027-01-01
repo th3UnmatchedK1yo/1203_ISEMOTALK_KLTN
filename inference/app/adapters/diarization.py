@@ -80,7 +80,7 @@ class SpectralDiarizer:
         return Status(self.name, True, False, "Thử nghiệm mono hai giọng, cần QA xác minh vai.")
 
     def diarize(self, wave, sample_rate, segments):
-        from ..role_attribution import cluster, orient
+        from ..role_attribution import cluster, attribute
         labels = cluster(wave, sample_rate, segments)
-        roles = orient(labels, [s.text for s in segments])
+        roles = attribute(labels, [s.text for s in segments])
         return roles if any(r != "unknown" for r in roles) else None
