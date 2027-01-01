@@ -5,8 +5,7 @@ speaker), which is the only reliable option. This module covers MONO audio:
 
 * NoDiarizer  - honest default: says "I can't tell", the reviewer assigns speakers by hand.
 * PyannoteDiarizer - optional model-based diarization (needs `pyannote.audio` + a Hugging Face token).
-  The two anonymous speakers are mapped to agent/customer by "who speaks first is the agent",
-  which is a heuristic - the UI marks such results as model-assigned so reviewers can correct them.
+  Both anonymous voices need consistent opposing language anchors for role attribution.
 """
 from __future__ import annotations
 
@@ -68,17 +67,20 @@ class PyannoteDiarizer:
         turns = [(t.start, t.end, spk) for t, _, spk in result.itertracks(yield_label=True)]
         if not turns:
             return None
-        first = min(turns, key=lambda t: t[0])[2]  # whoever speaks first = agent (heuristic)
-        out = []
-        for seg in segments:
-            overlap: dict[str, float] = {}
-            for s, e, spk in turns:
-                o = min(seg.end, e) - max(seg.start, s)
-                if o > 0:
-                    overlap[spk] = overlap.get(spk, 0.0) + o
-            if not overlap:
-                out.append("unknown")
-            else:
-                spk = max(overlap, key=overlap.get)
-                out.append("agent" if spk == first else "customer")
-        return out
+        from ..role_attribution import align, orient
+        roles = orient(align(turns, segments), [s.text for s in segments])
+        return roles if any(r != "unknown" for r in roles) else None
+
+
+class SpectralDiarizer:
+    name = "spectral_vi"
+    mock = False
+
+    def status(self):
+        return Status(self.name, True, False, "Thử nghiệm mono hai giọng, cần QA xác minh vai.")
+
+    def diarize(self, wave, sample_rate, segments):
+        from ..role_attribution import cluster, orient
+        labels = cluster(wave, sample_rate, segments)
+        roles = orient(labels, [s.text for s in segments])
+        return roles if any(r != "unknown" for r in roles) else None
