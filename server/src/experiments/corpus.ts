@@ -14,6 +14,7 @@ export function check(ok: unknown, message: string): asserts ok {
 export type Entry = {
   id: string
   file: string
+  scenario?: string
   externalSha256?: string
   truth: boolean
   label: Emotion | null
@@ -104,6 +105,7 @@ export function readCorpus(root: string, kind: 'onevoice' | 'gold', split: strin
     return {
       id: (one ? 'OV-' : 'SER-') + digest(name).slice(0, 16),
       ...audio,
+      scenario: one ? t.primary_cat : undefined,
       group,
       truth: one && ['true', '1', 'yes', '1.0'].includes(y),
       label: one ? null : (t.label as Emotion),

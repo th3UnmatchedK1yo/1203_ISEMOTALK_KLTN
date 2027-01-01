@@ -1,3 +1,4 @@
+import { proposals as predictRoles } from './roles'
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -138,6 +139,11 @@ export function audit(root: string, input: string, out: string, truthFile?: stri
       ...t,
       speaker: t.speaker === 'unknown' ? proposals[e.id][j].role : t.speaker,
     }))
+    const lexical = predictRoles(worker)
+    const hybrid = predictRoles(
+      worker,
+      proposals[e.id].map((t) => t.cluster),
+    )
     const verified = worker.map((t, j) => {
       const key = e.id + '/' + (j + 1)
       const row = labels.get(key)
@@ -151,7 +157,7 @@ export function audit(root: string, input: string, out: string, truthFile?: stri
       }
       return { ...t, speaker: (row?.speaker ?? 'unknown') as Utterance['speaker'] }
     })
-    return { e, f, i, worker, reference, spectral, verified }
+    return { e, f, i, worker, reference, spectral, lexical, hybrid, verified }
   })
   for (const { e, worker } of files)
     for (const [j, t] of worker.entries())
@@ -165,7 +171,7 @@ export function audit(root: string, input: string, out: string, truthFile?: stri
         emotion: '',
       })
   check(!truthFile || labels.size === blank.length, 'Unexpected labels')
-  const modes = (['worker', 'spectral', 'reference', 'verified'] as const).filter(
+  const modes = (['worker', 'spectral', 'lexical', 'hybrid', 'reference', 'verified'] as const).filter(
     (k) => k !== 'verified' || !!truthFile,
   )
   const methods = modes.map((method) => {
@@ -238,7 +244,7 @@ export function audit(root: string, input: string, out: string, truthFile?: stri
       id: x.e.id,
       hash: x.f.hash,
       duration: x.f.o.seconds,
-      turns: ts.map(({ text, start, end, speaker }) => ({ text, start, end, speaker })),
+      turns: ts.map(({ id, text, start, end, speaker }) => ({ id, text, start, end, speaker })),
       cues,
     }
   })

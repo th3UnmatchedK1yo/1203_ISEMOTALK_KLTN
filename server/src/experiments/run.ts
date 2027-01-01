@@ -1,3 +1,4 @@
+import { isHeld, metadataDigest, proposals } from './roles'
 import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -17,7 +18,7 @@ function write(file: string, data: unknown) {
   fs.writeFileSync(tmp, JSON.stringify(data, null, 2), { mode: 0o600, flag: 'wx' })
   fs.renameSync(tmp, file)
 }
-type Assessment = { o: Outcome; hash: string; turns?: Utterance[] }
+type Assessment = { o: Outcome; proposed?: Outcome; hash: string; turns?: Utterance[] }
 export interface Experiment {
   root: string
   kind: 'onevoice' | 'gold'
@@ -28,16 +29,24 @@ export interface Experiment {
   out: string
   build: string
   kit: boolean
+  holdout?: boolean
 }
 export function inventory(opts: Experiment) {
   const { data, csvHash } = readCorpus(opts.root, opts.kind, opts.split)
-  const selected = sample(data, opts.n, opts.seed)
+  if (opts.holdout)
+    check(
+      opts.kind === 'onevoice' && csvHash === metadataDigest,
+      'Expected pinned OneVoice for held-out scenarios',
+    )
+  const pool = opts.holdout ? data.filter((t) => isHeld(t.scenario ?? '')) : data
+  const selected = sample(pool, opts.n, opts.seed)
   const external = selected.filter((item) => item.externalSha256)
   // Fail before touching the worker, including for a bad last sample.
   for (const item of external) wavInput(item)
   console.log(
     JSON.stringify({
-      available: data.length,
+      available: pool.length,
+      holdout: !!opts.holdout,
       selected: selected.length,
       verifiedExternal: external.length,
       groups: new Set(selected.map((t) => t.group)).size,
@@ -142,6 +151,7 @@ export async function run(opts: Experiment, client: InferenceClient) {
     seed,
     n,
     build,
+    holdout: !!opts.holdout,
     groupCount: new Set(selected.map((t) => t.group)).size,
   }
   const runId = digest(
@@ -215,7 +225,10 @@ export async function run(opts: Experiment, client: InferenceClient) {
             Math.round(performance.now() - t0),
             (wav.length - 44) / 32000,
           )
-          record = { o, hash: digest(wav), turns: opts.kit && cond === 'clean' ? turns : undefined }
+          const proposed = opts.holdout
+            ? observation(proposals(turns), item.group, item.truth, [], null, o.ms, o.seconds)
+            : undefined
+          record = { o, proposed, hash: digest(wav), turns: opts.kit && cond === 'clean' ? turns : undefined }
           write(file, record)
         }
         buckets.get(cond)!.push(record)
@@ -229,7 +242,17 @@ export async function run(opts: Experiment, client: InferenceClient) {
         kind,
       ),
     )
-    const report = reportSchema.parse({ ...config, rows })
+    const proposedRows = opts.holdout
+      ? profiles.map((p) =>
+          summarize(
+            buckets.get(p)!.map((r) => r.proposed!),
+            p,
+            kind,
+          ),
+        )
+      : undefined
+    const report = reportSchema.parse({ ...config, rows, proposedRows })
+    if (proposedRows) console.log('[ROLE-HYPOTHESIS]', JSON.stringify(proposedRows[0].attention?.raw))
     write(path.join(out, 'evaluation.json'), report)
     console.log('[PASS] evaluation.json', JSON.stringify(rows[0]))
     if (opts.kit && !fs.existsSync(path.join(out, 'pilot'))) createKit(out, selected, buckets.get('clean')!)
@@ -243,6 +266,7 @@ export async function main() {
   const { values: v } = parseArgs({
     options: {
       inspect: { type: 'boolean' },
+      holdout: { type: 'boolean' },
       root: { type: 'string' },
       split: { type: 'string' },
       n: { type: 'string', default: '8' },
@@ -277,6 +301,7 @@ export async function main() {
     out: path.resolve(v.out ?? '.'),
     stress: !!v.stress,
     kit: !!v.kit,
+    holdout: !!v.holdout,
     build: process.env.ISEMO_LAB_BUILD ?? 'local',
   }
   if (v.inspect) {

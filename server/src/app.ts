@@ -1,3 +1,4 @@
+import { proposeRole } from './experiments/roles'
 import { installLive } from './live'
 import {studyPacket} from './studyPacket'
 import {decisionRecord} from '../../shared/workflow'
@@ -189,7 +190,12 @@ export function createApp({ db, config, client, pipeline }: AppDeps) {
   app.get('/api/calls/:id', (req, res) => {
     const call = repo.getCallDetail(db, req.params.id)
     if (!call) throw new HttpError(404, 'Không tìm thấy cuộc gọi.')
-    res.json(call)
+    // Keep hints out of storage, scoring, exports and the blinded study.
+    res.json({...call, utterances: call.utterances.map(t => {
+      if (t.speaker !== 'unknown') return t
+      const hint = proposeRole(t.text)
+      return hint === 'unknown' ? t : {...t, roleHint:hint}
+    })})
   })
 
   app.get('/api/calls/:id/audit-logs', (req, res) => {

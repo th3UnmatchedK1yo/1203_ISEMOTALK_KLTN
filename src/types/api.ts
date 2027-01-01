@@ -50,6 +50,7 @@ export interface ReviewStateDto {
 }
 
 export interface UtteranceDto {
+  roleHint?: 'agent' | 'customer'
   id: string
   idx: number
   speaker: Speaker

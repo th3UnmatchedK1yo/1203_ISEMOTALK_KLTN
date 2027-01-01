@@ -52,3 +52,22 @@ class TestAlloSat(unittest.TestCase):
         y = np.array([1, 0, 1, 1, 1])
         self.assertEqual(recall(y, np.ones(5), 0.1), 0.2)
         self.assertEqual(recall(y, y, 0.1), 1)
+
+
+class TestTuning(unittest.TestCase):
+    def test_tune_holdout_isolation(self):
+        from allosat import context
+
+        rng = np.random.default_rng(81)
+        data = [(rng.normal(size=(8, 3)), rng.uniform(0, 0.9, 8), np.arange(8) * 2) for _ in range(9)]
+        a, b = {}, {}
+        test = data[6:]
+        first = evaluate(data[:6], test, a)
+        evaluate(data[:6], [(x, 1 - y, t) for x, y, t in test], b)
+        assert a == b
+        assert a["temporal"]["folds"] == 5
+        assert first["slots"] == 6
+        assert np.isclose(sum(first["weights"]["temporal"]), 2)
+        assert first["contrasts"]["temporal"]["callMae"]["n"] == 3
+        values = context(np.array([[2.0], [4.0], [10.0]]), [0, 2, 6])
+        assert values[:, 1].tolist() == [2.0, 2.5, 10.0]

@@ -356,3 +356,6 @@
     padding-inline: 5px;
   }
 }
+
+.case-basis .role-hint { text-align:left; font-size:.8rem; color:var(--accent-ink, #13685b); background:#e2f5ef; border-radius:.55rem; padding:.28rem .55rem; }
+.case-basis .role-hint:hover { background:#c8ede3; }

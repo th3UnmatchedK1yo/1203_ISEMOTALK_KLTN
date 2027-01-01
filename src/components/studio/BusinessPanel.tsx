@@ -251,6 +251,14 @@ export function BusinessPanel({
                 {u.text || 'Chưa có lời thoại'}
               </button>
               <div className="case-basis">
+                {u.speaker === 'unknown' && u.roleHint && !locked &&
+                  call.utterances[u.idx]?.text === u.text && (
+                    <button className="role-hint" type="button"
+                      title="Gợi ý từ lời thoại, học trên kịch bản OneVoice. Nghe trước khi xác nhận."
+                      onClick={() => patch(u.id, { speaker: u.roleHint })}>
+                      Nghe lại và xác nhận vai dự đoán · {roles[u.roleHint]}
+                    </button>
+                  )}
                 {byId.has(u.id) && <span>{byId.get(u.id)?.reason}</span>}
                 {selected === u.id && <small>Đang chọn</small>}
                 {selected === u.id && editing !== u.id && (

@@ -78,6 +78,8 @@ export const reportSchema = z
     n: count.positive().max(10000),
     groupCount: count,
     rows: z.array(row).min(1).max(7),
+    holdout: z.boolean().optional(),
+    proposedRows: z.array(row).min(1).max(7).optional(),
   })
   .superRefine((r, ctx) => {
     const bad = () => ctx.addIssue({ code: 'custom', message: 'Số liệu không nhất quán.' })
@@ -87,7 +89,15 @@ export const reportSchema = z
       (r.kind === 'onevoice') !== (r.split === 'synthetic')
     )
       bad()
-    for (const x of r.rows) {
+    if (r.holdout && (r.kind !== 'onevoice' || r.n > 235 || !r.proposedRows)) bad()
+    if (
+      r.proposedRows &&
+      (!r.holdout ||
+        r.proposedRows.length !== r.rows.length ||
+        r.proposedRows.some((x, i) => x.condition !== r.rows[i].condition || x.turns !== r.rows[i].turns))
+    )
+      bad()
+    for (const x of [...r.rows, ...(r.proposedRows ?? [])]) {
       if (
         x.n !== r.n ||
         x.failed > x.n ||
