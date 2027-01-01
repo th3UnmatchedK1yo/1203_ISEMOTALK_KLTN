@@ -9,7 +9,7 @@ import { collectCues } from '../../../shared/workflow'
 import { detectMoments, type Utterance } from '../domain'
 import { HttpInferenceClient, InferenceError, type InferenceClient } from '../inference/client'
 import { pcmWav } from '../pcm'
-import { check, decode, digest, perturb, readCorpus, sample, type Entry } from './corpus'
+import { check, decode, digest, perturb, readCorpus, sample, wavInput, type Entry } from './corpus'
 import { observation, originalTurns, summarize, type Outcome } from './metrics'
 
 function write(file: string, data: unknown) {
@@ -32,10 +32,14 @@ export interface Experiment {
 export function inventory(opts: Experiment) {
   const { data, csvHash } = readCorpus(opts.root, opts.kind, opts.split)
   const selected = sample(data, opts.n, opts.seed)
+  const external = selected.filter((item) => item.externalSha256)
+  // Fail before touching the worker, including for a bad last sample.
+  for (const item of external) wavInput(item)
   console.log(
     JSON.stringify({
       available: data.length,
       selected: selected.length,
+      verifiedExternal: external.length,
       groups: new Set(selected.map((t) => t.group)).size,
       withRoleGuide: selected.filter((t) => t.refs.some((x) => x.speaker === 'customer')).length,
       attention: opts.kind === 'onevoice' ? selected.filter((t) => t.truth).length : undefined,
@@ -71,7 +75,7 @@ function createKit(dir: string, entries: Entry[], results: Assessment[]) {
   fs.mkdirSync(path.join(staging, 'audio'), { mode: 0o700 })
   const packets = entries.map((item, i) => {
     const { turns, hash } = results[i]
-    const bytes = pcmWav(decode(item.file))
+    const bytes = pcmWav(decode(wavInput(item)))
     check(digest(bytes) === hash && turns, 'Pilot content changed')
     fs.writeFileSync(path.join(staging, 'audio', item.id + '.wav'), bytes, { flag: 'wx', mode: 0o600 })
     const cues = collectCues(turns, detectMoments(turns), true)
@@ -120,7 +124,7 @@ export async function run(opts: Experiment, client: InferenceClient) {
   const fingerprint = digest(
     JSON.stringify([
       csvHash,
-      selected.map((t) => [t.id, digest(fs.readFileSync(t.file))]),
+      selected.map((t) => [t.id, t.externalSha256 ?? digest(fs.readFileSync(t.file))]),
       kind,
       split,
       seed,
@@ -166,7 +170,8 @@ export async function run(opts: Experiment, client: InferenceClient) {
   let errors = 0
   try {
     for (const [i, item] of selected.entries()) {
-      const pcm = decode(item.file),
+      const input = wavInput(item)
+      const pcm = decode(input),
         pcmHash = digest(pcm)
       check(!seen.has(pcmHash), 'Duplicate decoded recordings in sample')
       seen.add(pcmHash)
@@ -177,7 +182,7 @@ export async function run(opts: Experiment, client: InferenceClient) {
         if (fs.existsSync(file)) {
           record = JSON.parse(fs.readFileSync(file, 'utf8'))
         } else {
-          const wav = pcmWav(perturb(item.file, pcm, cond, parseInt(pcmHash.slice(0, 8), 16) ^ seed))
+          const wav = pcmWav(perturb(input, pcm, cond, parseInt(pcmHash.slice(0, 8), 16) ^ seed))
           fs.writeFileSync(pending, wav, { flag: 'wx', mode: 0o600 })
           let turns: Utterance[] = []
           const t0 = performance.now()

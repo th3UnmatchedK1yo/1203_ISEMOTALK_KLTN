@@ -21,7 +21,9 @@ bash scripts/lab_ftisu.sh --inspect
 
 Nếu web nội bộ đã qua nhưng chưa xác nhận tên miền, kiểm tra bằng `python3 -u scripts/release_web.py verify`. Chỉ tiếp tục khi bản chạy đúng. Muốn hoàn tác web dùng `python3 scripts/release_web.py rollback`.
 
-`--inspect` chỉ đọc metadata, kiểm tra đường dẫn và lấy mẫu. Không đọc khóa, không gửi yêu cầu suy luận. `available` dự kiến là 1200 ở snapshot có tiền tố efda4f27a33e. `selected` mặc định là 8. `groups` đếm giọng khách trong mẫu. `withRoleGuide` đếm cuộc đọc được ít nhất một vai khách từ turns_json. Nếu bằng 0, bỏ phần thử ghép vai. `attention` là số cuộc có nhãn cần chú ý. `requests` là số yêu cầu toàn đợt trước khi trừ phần đã lưu. Nếu lỗi CSV, chỉ chia sẻ thông báo và tên cột.
+`--inspect` đọc metadata, kiểm tra đường dẫn, lấy mẫu và xác minh các WAV trong mẫu nằm ở kho dùng chung. Không đọc khóa, không gửi yêu cầu suy luận. `available` dự kiến là 1200 ở snapshot có tiền tố efda4f27a33e. `selected` mặc định là 8. `groups` đếm giọng khách trong mẫu. `withRoleGuide` đếm cuộc đọc được ít nhất một vai khách từ turns_json. Nếu bằng 0, bỏ phần thử ghép vai. `attention` là số cuộc có nhãn cần chú ý. `requests` là số yêu cầu toàn đợt trước khi trừ phần đã lưu. Nếu lỗi CSV, chỉ chia sẻ thông báo và tên cột.
+
+Một số máy lưu WAV qua hai liên kết. Liên kết trong snapshot trỏ tới `blobs/<SHA-256>` của OneVoice, rồi blob trỏ tới kho dùng chung. `verifiedExternal` đếm các WAV đã chọn có nội dung khớp SHA-256 ở liên kết đầu. Với tám WAV lưu theo cách này, giá trị dự kiến là 8. Với cache cục bộ thông thường, giá trị 0 là hợp lệ. CLI giới hạn mỗi WAV ngoài cache ở 64 MiB, kiểm tra lại nội dung trước khi giải mã và dừng nếu sai mã. Nếu gặp `SHA-256 mismatch`, kiểm tra lại snapshot từ nguồn tin cậy. Không đổi tên blob để ép khớp. Chỉ dùng cache do người vận hành tin cậy quản lý. Cơ chế này không áp dụng cho bộ `gold-clips.csv`.
 
 ~~~bash
 python3 - <<'PY'

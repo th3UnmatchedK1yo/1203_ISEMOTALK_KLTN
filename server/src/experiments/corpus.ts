@@ -14,13 +14,53 @@ export function check(ok: unknown, message: string): asserts ok {
 export type Entry = {
   id: string
   file: string
+  externalSha256?: string
   truth: boolean
   label: Emotion | null
   group: string
   refs: Reference[]
   split: string
 }
+
+// The pinned HF snapshot may point to blobs/<LFS SHA-256>, which in turn
+// points to a shared store. The store's own filenames are not LFS digests.
+function resolveAudio(file: string, scope: string, one: boolean, row: number) {
+  const actual = fs.realpathSync(file)
+  check(fs.statSync(actual).isFile(), 'Expected a regular WAV at row ' + row)
+  if (actual.startsWith(scope + path.sep)) return { file: actual }
+  const error = 'Audio outside the allowed dataset at row ' + row
+  check(one && fs.lstatSync(file).isSymbolicLink(), error)
+  const link = path.resolve(path.dirname(file), fs.readlinkSync(file))
+  const sha = path.basename(link)
+  check(
+    path.dirname(link) === path.join(scope, 'blobs') &&
+      /^[0-9a-f]{64}$/.test(sha) &&
+      fs.lstatSync(link).isSymbolicLink() &&
+      fs.realpathSync(link) === actual,
+    error,
+  )
+  return { file: actual, externalSha256: sha }
+}
+
+// Recheck at every use. Only the bytes that passed this check go to FFmpeg.
+export function wavInput(item: Entry) {
+  if (!item.externalSha256) return item.file
+  const fd = fs.openSync(item.file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK)
+  try {
+    const stat = fs.fstatSync(fd)
+    check(stat.isFile() && stat.size > 0 && stat.size <= 64 * 1024 * 1024, 'Invalid OneVoice blob size')
+    const bytes = fs.readFileSync(fd)
+    check(digest(bytes) === item.externalSha256, 'OneVoice blob SHA-256 mismatch for ' + item.id)
+    return bytes
+  } finally {
+    fs.closeSync(fd)
+  }
+}
+
 export function readCorpus(root: string, kind: 'onevoice' | 'gold', split: string) {
+  const one = kind === 'onevoice'
+  const scope = fs.realpathSync(one ? path.resolve(root, '../..') : root)
+  root = fs.realpathSync(root)
   const csv = path.join(root, kind === 'onevoice' ? 'metadata.csv' : 'gold-clips.csv')
   check(fs.statSync(csv).size <= 256 * 1024 * 1024, 'CSV exceeds 256 MB')
   const bytes = fs.readFileSync(csv)
@@ -34,7 +74,6 @@ export function readCorpus(root: string, kind: 'onevoice' | 'gold', split: strin
   const groups = new Map<string, string>(),
     keys = new Set<string>()
   const available = items.map((t, i): Entry => {
-    const one = kind === 'onevoice'
     const name = (t.file_name || t.audio || t.path || '').replace(/^\.\//, '')
     check(
       (one ? /^audio\/[^/]+\/[^/]+\.wav$/i : /^[^/].*\.wav$/i).test(name) &&
@@ -42,15 +81,9 @@ export function readCorpus(root: string, kind: 'onevoice' | 'gold', split: strin
         !name.includes('\\'),
       'Invalid WAV relative path at row ' + (i + 2),
     )
-    const file = path.join(root, name)
-    const actual = fs.realpathSync(file)
-    const scope = one ? path.resolve(root, '../..') : path.resolve(root)
-    check(
-      actual.startsWith(scope + path.sep) && fs.statSync(file).isFile(),
-      'Unresolved audio at row ' + (i + 2),
-    )
-    check(!keys.has(actual), 'Duplicate audio file in inventory')
-    keys.add(actual)
+    const audio = resolveAudio(path.join(root, name), scope, one, i + 2)
+    check(!keys.has(audio.file), 'Duplicate audio file in inventory')
+    keys.add(audio.file)
     const group = (one ? t.customer_voice_id || t.customer_speaker_id : t.group)?.trim()
     check(group, 'Missing customer_voice_id or group at row ' + (i + 2))
     const partition = one ? 'synthetic' : t.split
@@ -70,7 +103,7 @@ export function readCorpus(root: string, kind: 'onevoice' | 'gold', split: strin
       )
     return {
       id: (one ? 'OV-' : 'SER-') + digest(name).slice(0, 16),
-      file,
+      ...audio,
       group,
       truth: one && ['true', '1', 'yes', '1.0'].includes(y),
       label: one ? null : (t.label as Emotion),
@@ -90,7 +123,7 @@ export function sample(data: Entry[], n: number, seed: number) {
     .sort((a, b) => digest(seed + a.id).localeCompare(digest(seed + b.id)))
     .slice(0, n)
 }
-function ffmpeg(input: string | Buffer, args: string[]) {
+function ffmpeg(input: string | Buffer, args: string[], format: 'wav' | 'mp3' = 'wav') {
   const ret = spawnSync(
     'ffmpeg',
     [
@@ -103,7 +136,7 @@ function ffmpeg(input: string | Buffer, args: string[]) {
       '-protocol_whitelist',
       'file,pipe',
       '-f',
-      typeof input === 'string' ? 'wav' : 'mp3',
+      format,
       '-i',
       typeof input === 'string' ? input : 'pipe:0',
       '-vn',
@@ -117,12 +150,12 @@ function ffmpeg(input: string | Buffer, args: string[]) {
   check(ret.status === 0 && ret.stdout.length, 'Cannot decode audio or codec unavailable')
   return ret.stdout
 }
-export function decode(file: string) {
-  const pcm = ffmpeg(file, ['-ac', '1', '-ar', '16000', '-f', 's16le'])
+export function decode(wav: string | Buffer) {
+  const pcm = ffmpeg(wav, ['-ac', '1', '-ar', '16000', '-f', 's16le'])
   check(pcm.length <= 600 * 32000, 'Recording exceeds 10 min')
   return pcm
 }
-export function perturb(file: string, pcm: Buffer, condition: Condition, seed: number) {
+export function perturb(file: string | Buffer, pcm: Buffer, condition: Condition, seed: number) {
   if (condition === 'clean') return pcm
   if (condition === 'phone')
     return ffmpeg(file, [
@@ -139,6 +172,7 @@ export function perturb(file: string, pcm: Buffer, condition: Condition, seed: n
     return ffmpeg(
       ffmpeg(file, ['-ac', '1', '-ar', '16000', '-c:a', 'libmp3lame', '-b:a', '32k', '-f', 'mp3']),
       ['-ac', '1', '-ar', '16000', '-f', 's16le'],
+      'mp3',
     )
   const rng = random(seed)
   let power = 0
