@@ -415,9 +415,20 @@ export function createApp({ db, config, client, pipeline }: AppDeps) {
   if (process.env.NODE_ENV === 'production' || localDemo) {
     const dist = path.resolve('dist')
     if (!fs.existsSync(path.join(dist, 'index.html'))) throw new Error('Static hosting requires npm run build before start')
-    app.use(express.static(dist, { index: false, fallthrough: true }))
+    // Only Vite's versioned assets can outlive a deployment. Public files such
+    // as voice-v1.js and the direct /index.html must revalidate like SPA routes.
+    const assets = path.join(dist, 'assets') + path.sep
+    app.use(express.static(dist, {
+      index: false,
+      fallthrough: true,
+      setHeaders(res, file) {
+        res.setHeader('Cache-Control', file.startsWith(assets)
+          ? 'public, max-age=31536000, immutable'
+          : 'no-cache')
+      },
+    }))
     app.use((req, res, next) => {
-      if (req.method !== 'GET' || path.extname(req.path) || !req.accepts('html')) return next()
+      if (!['GET', 'HEAD'].includes(req.method) || req.path.startsWith('/assets/') || path.extname(req.path) || !req.accepts('html')) return next()
       res.setHeader('Cache-Control', 'no-cache')
       // Keep hidden release parents (e.g. ~/.local) outside Express's dotfile check.
       res.sendFile('index.html', { root: dist })

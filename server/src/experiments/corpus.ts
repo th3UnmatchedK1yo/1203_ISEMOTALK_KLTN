@@ -115,14 +115,67 @@ export function readCorpus(root: string, kind: 'onevoice' | 'gold', split: strin
   check(data.length, 'No rows in this split')
   return { data, csvHash: digest(bytes) }
 }
-export function sample(data: Entry[], n: number, seed: number) {
-  check(Number.isInteger(n) && n >= 1 && n <= data.length, 'Requested size unavailable')
-  // Order is independent of labels and predictions. Larger runs include the pilot.
-  return data
-    .slice()
-    .sort((a, b) => digest(seed + a.id).localeCompare(digest(seed + b.id)))
-    .slice(0, n)
+
+// Accept private pilot-ids.txt from existing kits and selected-ids.txt from
+// subsequent dev runs. No media paths or labels belong in this manifest.
+export function readExclusions(paths: string[]) {
+  const ids = new Set<string>()
+  for (const file of paths) {
+    const stat = fs.statSync(file)
+    check(stat.isFile() && stat.size <= 512_000, 'Invalid exclusion file')
+    const rows = fs
+      .readFileSync(file, 'utf8')
+      .trim()
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+    check(
+      rows.every((id) => /^OV-[0-9a-f]{16}$/.test(id)),
+      'Expected one OneVoice ID per line',
+    )
+    rows.forEach((id) => ids.add(id))
+  }
+  return ids
 }
+
+export function assertDisjoint(selected: Entry[], excluded: ReadonlySet<string>) {
+  check(!selected.some((t) => excluded.has(t.id)), 'Selected IDs overlap excluded pilot/dev IDs')
+}
+
+export function sample(data: Entry[], n: number, seed: number, excludeIds: ReadonlySet<string> = new Set()) {
+  const known = new Set(data.map((t) => t.id))
+  check(known.size === data.length, 'Duplicate corpus ID')
+  for (const id of excludeIds) check(known.has(id), 'Unknown excluded ID in this snapshot')
+  const eligible = data.filter((t) => !excludeIds.has(t.id))
+  check(Number.isInteger(n) && n >= 1 && n <= eligible.length, 'Requested size unavailable after exclusions')
+  const selected = eligible.sort((a, b) => digest(seed + a.id).localeCompare(digest(seed + b.id))).slice(0, n)
+  assertDisjoint(selected, excludeIds)
+  return selected
+}
+
+// An ID is derived from a filename. Also reject renamed or rewrapped copies
+// by hashing the same decoded mono PCM that will reach the worker.
+export function verifyHoldout(data: Entry[], selected: Entry[], excludeIds: ReadonlySet<string>) {
+  assertDisjoint(selected, excludeIds)
+  const excluded = data.filter((t) => excludeIds.has(t.id))
+  check(excluded.length === excludeIds.size, 'Excluded IDs do not match the inventory')
+  const pcm = (item: Entry) => digest(decode(wavInput(item)))
+  const excludedPcm = new Set(excluded.map(pcm))
+  const selectedPcm = new Set<string>()
+  for (const item of selected) {
+    const hash = pcm(item)
+    check(!excludedPcm.has(hash), 'Selected audio overlaps pilot/dev PCM')
+    check(!selectedPcm.has(hash), 'Duplicate decoded recordings in sample')
+    selectedPcm.add(hash)
+  }
+  return {
+    excluded: excluded.length,
+    idOverlap: 0 as const,
+    pcmOverlap: 0 as const,
+    excludedHash: digest(JSON.stringify([...excludeIds].sort())),
+    selectionHash: digest(JSON.stringify(selected.map((t) => t.id))),
+  }
+}
+
 function ffmpeg(input: string | Buffer, args: string[], format: 'wav' | 'mp3' = 'wav') {
   const ret = spawnSync(
     'ffmpeg',

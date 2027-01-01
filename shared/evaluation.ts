@@ -77,6 +77,15 @@ export const reportSchema = z
     seed: count,
     n: count.positive().max(10000),
     groupCount: count,
+    isolation: z
+      .object({
+        excluded: count.positive(),
+        idOverlap: z.literal(0),
+        pcmOverlap: z.literal(0),
+        excludedHash: z.string().regex(/^[a-f0-9]{64}$/),
+        selectionHash: z.string().regex(/^[a-f0-9]{64}$/),
+      })
+      .optional(),
     rows: z.array(row).min(1).max(7),
   })
   .superRefine((r, ctx) => {

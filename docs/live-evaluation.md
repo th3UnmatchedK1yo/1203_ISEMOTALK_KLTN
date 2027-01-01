@@ -55,17 +55,26 @@ scp -r emotalk@ftisu:ov-pilot01/pilot .\ov-pilot01\
 
 Mở [So sánh phương pháp](https://isemotalk.app/compare), chọn **Độ bền & độ phủ** rồi chọn evaluation.json. Trình duyệt đọc tệp tại chỗ. Tệp tổng hợp có tên thiết bị, bộ chuyển đổi mô hình và dấu vân tay dữ liệu. Kiểm tra trước khi chia sẻ. Giữ riêng các tệp còn lại, nhất là WAV, lịch và từng kết quả trung gian.
 
-Sau khi thử thành công, lệnh thứ nhất sau đây gửi tối đa 56 yêu cầu. Lệnh thứ hai gửi tối đa 1.200 yêu cầu và chỉ dùng khi đã bố trí thời gian chạy dài. Không chạy cả hai cùng lúc.
+### Tách pilot và dev trước khi đánh giá
+
+Bản pilot cũ lưu `pilot-ids.txt`. Các đợt mới có thêm `selected-ids.txt` ngay cả khi không tạo lịch. Giữ hai loại tệp này trong thư mục riêng. Dùng một cờ `--exclude-ids` cho mỗi danh sách đã xem. Có thể lặp cờ nếu nhiều đợt dev dùng chung một số ID. Mỗi dòng là một ID dạng `OV-` và 16 ký tự hex thường.
+
+Ví dụ dưới đây chỉ kiểm tra trên CPU, chưa gửi yêu cầu suy luận. Thay đường dẫn thứ hai bằng danh sách dev thực tế. Nếu chỉ có pilot, bỏ cờ thứ hai. Chỉ dùng để kiểm tra trước khi đánh giá. Chưa chạy test chính thức khi chưa khóa giao thức và tách worker.
 
 ~~~bash
-bash scripts/lab_ftisu.sh --n 8 --stress --out "$HOME/ov-stress01"
-bash scripts/lab_ftisu.sh --n 1200 --out "$HOME/ov-full01"
+bash scripts/lab_ftisu.sh --inspect --n 200 \
+  --exclude-ids "$HOME/ov-pilot01/pilot-ids.txt" \
+  --exclude-ids "$HOME/ov-dev02/selected-ids.txt"
 ~~~
+
+- Mọi lượt OneVoice trên 8 cuộc phải loại đủ tám ID pilot gốc (seed 1203), kể cả khi đổi seed. Chạy tối đa 8 cuộc không kèm danh sách chỉ dùng cho pilot. Mỗi đợt dev phát sinh phải được đưa vào danh sách loại trừ của test. Đừng suy ra tính độc lập chỉ từ số lượng.
+- Khi có danh sách, cả kiểm tra và chạy thật đối chiếu ID lẫn SHA-256 của PCM mono 16 kHz sau giải mã trước khi gọi worker. Đối chiếu `isolation.excluded`, `idOverlap = 0`, `pcmOverlap = 0`, `excludedHash` và `selectionHash`. Tệp tổng hợp chỉ chứa số và mã băm. Dừng khi tệp rỗng, sai mã, thiếu mẫu, có PCM trùng hoặc danh sách thay đổi khi chạy tiếp.
+- Không tự phát hiện được một cuộc đã xem nhưng chưa khai báo ngoài pilot gốc, câu thoại được tổng hợp lại hoặc người nói trùng. Ghi rõ OneVoice có năm giọng khách. Không dùng đáp án kịch bản làm nhãn cảm xúc.
+- Nếu cần đo nhiễu trên chính tám cuộc đã xem, chạy riêng `bash scripts/lab_ftisu.sh --n 8 --stress --out "$HOME/ov-stress01"`. Đợt này dùng GPU và có tối đa 56 yêu cầu, chỉ là pilot.
 
 - CLI dùng FFmpeg, Node của bản đang chạy và worker có sẵn trên loopback. Mỗi lần gửi một yêu cầu. Có khóa chống chạy trùng CLI. Không mở API lô trên web, không ghi vào DB nghiệp vụ. CLI của người vận hành tách khỏi hạn mức tải web, vẫn dùng chung GPU.
 - Cần worker thật với trạng thái SER đã xác minh. Giữ khóa tại máy chủ. Lỗi xác thực, giao thức hay kết nối sẽ dừng đợt. Phản hồi HTTP 400 có mã bad_audio (ví dụ không tìm thấy tiếng nói) được tính lỗi. Ba lỗi như vậy liên tiếp sẽ dừng. Đợt tạo lịch cần đủ bản ghi phân tích thành công.
 - Dùng lại đúng lệnh để tiếp tục phần chưa lưu. Đầu vào, mã bản web, thông tin worker hoặc tham số khác thì chọn thư mục mới. Đây là bộ nhớ đệm riêng, chỉ dùng thư mục tin cậy. Nếu tiến trình bị buộc dừng, kiểm tra các tệp tạm chunk-*.wav trong thư mục đợt. Không xuất bản thư mục này.
-- Lấy mẫu xác định theo seed 1203 và mã băm tên tệp, không chọn dựa trên nhãn. Tăng cỡ mẫu vẫn chứa mẫu thử. Đợt đủ 1.200 chỉ mô tả bộ dữ liệu đó. Nếu đã dùng các cuộc pilot để chỉnh quy tắc, không coi đợt này là kiểm định độc lập.
 - Cùng bản ghi được chuyển mono PCM 16 kHz rồi thử bản sạch, lọc dải thoại và lấy mẫu 8 kHz, nhiễu Gaussian 20/10/5 dB, giảm 12 dB và MP3 32 kb/s. Xoay thứ tự điều kiện theo cuộc. Các mức nhiễu dùng cùng chuỗi nhiễu, tính công suất toàn tệp, co đồng thời hai thành phần để tránh cắt đỉnh. Đo thời gian yêu cầu tính cả hàng đợi worker, không tính chuyển mã. RTF bằng tổng thời gian yêu cầu thành công chia cho tổng thời lượng tương ứng. Lần đầu có thể gồm nạp mô hình. Nếu worker dùng tiến trình cô lập cho mỗi yêu cầu (worker_timeout_sec được bật), chi phí khởi động có thể lặp lại trên mỗi đoạn. Đo thử trước khi dùng trực tiếp, giữ nguyên giới hạn vận hành.
 
 ### OneVoice đo được gì?

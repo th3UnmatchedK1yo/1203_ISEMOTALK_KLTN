@@ -1,3 +1,4 @@
+import { usePreventPageReload } from '@/lib/pageImport'
 import { BusinessPanel } from '@/components/studio/BusinessPanel'
 import { cleanSheet, validateSheet } from '../../shared/workflow'
 import { buildEmotionVerdictPatch } from '@/lib/studioEvidence'
@@ -215,6 +216,7 @@ function StudioSession({
   const selectedU = projected.find((u) => u.id === selected) ?? null
   const selectedOrig = snapshot.utterances.find((u) => u.id === selected) ?? null
   const leave = dirty || inlineEdit !== null || saving || uncertain
+  usePreventPageReload(leave)
   const blocker = useBlocker(leave)
   useEffect(() => {
     if (blocker.state === 'blocked') {

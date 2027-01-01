@@ -102,24 +102,53 @@ export function validateSheet(
   return null
 }
 export type Cue = { id: string; start: number; end: number; reason: string; source: 'text' | 'emotion' | 'flag' }
-function transcriptCue(speaker: string, phrase: string) {
-  if (speaker === 'agent') {
-    // A time-bound next step is worth checking even in a calm call.
-    const followUp = /(?:^| )sẽ (?:được )?(?:giao|gọi lại|liên hệ lại|phản hồi|gửi|hoàn tiền|xử lý)(?: |$)/u
-    const deadline = /(?:^| )(?:trong|trước|lúc|sau) (?:vòng )?\d+ (?:phút|giờ|ngày|tiếng|hôm)|(?:^| )(?:hôm nay|ngày mai|sáng mai|chiều mai)(?: |$)/u
-    if (followUp.test(phrase) && deadline.test(phrase) && !/(?:không|chưa) (?:chắc |hứa |cam kết )?sẽ /u.test(phrase))
-      return 'Kiểm tra thời hạn nhân viên đã nêu'
-    return null
+// Negation applies to a particular mention, not to the whole utterance.
+// An unfulfilled outcome ("chưa được hoàn tiền") is still a reason to listen.
+function customerCue(phrase: string) {
+  const deniedRequest = /(?:^| )(?:không|chẳng|chả|chưa|khỏi|đừng)(?: hề| có| còn| muốn| cần| phải| định| yêu cầu| đề nghị| đòi| có ý định| nhờ){1,4}(?: được| bên (?:em|anh|chị)| cho tôi)?$/u
+  const deniedFact = /(?:^| )(?:không|chẳng|chả|đừng|khỏi|chưa)(?: hề| có| còn| phải| bị| từng){0,3}$/u
+  const undelivered = /(?:^| )(?:không|chưa|chẳng)(?: hề)?(?: có| được| nhận được)?$/u
+  const settled = /(?:^| )đã(?: được| nhận được)?$/u
+  const mention = /(?:^| )(chuyển (?:máy )?(?:cho |gặp )?(?:quản lý|cấp trên)|gặp (?:quản lý|trưởng|cấp trên)|gọi (?:đến )?(?:lần thứ|(?:nhiều|mấy|hai|ba|bốn|năm|sáu|bảy|tám|chín|mười|[2-9]|[1-9]\d+) lần)|khiếu nại|hoàn tiền|trừ (?:tiền )?(?:hai|2) lần)(?= |$)/gu
+
+  for (const hit of phrase.matchAll(mention)) {
+    const term = hit[1]
+    const before = phrase.slice(Math.max(0, hit.index - 90), hit.index)
+    if (term === 'hoàn tiền') {
+      // A refusal to request a refund differs from failure to receive it.
+      if (undelivered.test(before)) return 'Có thể còn vướng mắc'
+      const after = phrase.slice(hit.index + hit[0].length)
+      if (deniedRequest.test(before) || settled.test(before) ||
+          /(?:^| )(?:đừng|khỏi)$/u.test(before) || /^ (?:rồi|xong)(?: |$)/u.test(after)) continue
+    } else if (deniedRequest.test(before) || deniedFact.test(before)) continue
+    if (term.startsWith('gặp ') || term.startsWith('chuyển ')) return 'Đề nghị gặp quản lý'
+    if (term.startsWith('gọi ')) return 'Khách nhắc đến việc gọi nhiều lần'
+    return 'Khiếu nại hoặc yêu cầu kiểm tra'
   }
-  if (speaker !== 'customer') return null
-  if (/gặp (quản lý|trưởng|cấp trên)|chuyển (máy )?(cho |gặp )?(quản lý|cấp trên)/u.test(phrase))
-    return 'Đề nghị gặp quản lý'
-  if (/gọi (?:đến )?(?:lần thứ|(?:nhiều|mấy|hai|ba|bốn|năm|sáu|bảy|tám|chín|mười|[2-9]|[1-9]\d+) lần)(?: |$)/u.test(phrase)
-      && !/(?:không|chưa) (?:hề )?gọi /u.test(phrase))
-    return 'Khách nhắc đến việc gọi nhiều lần'
-  if (/khiếu nại|hoàn tiền|trừ tiền hai lần/u.test(phrase)) return 'Khiếu nại hoặc yêu cầu kiểm tra'
-  if (/chưa (được )?(giải quyết|xử lý|nhận)|vẫn (bị|chưa|bắt chờ|phải chờ)|chưa xong/u.test(phrase))
-    return 'Có thể còn vướng mắc'
+  const missing = /(?:^| )(?:không|chưa) (?:hề )?(?:thấy (?:tiền|khoản tiền) (?:về|vào)|nhận được tiền|được (?:giải quyết|xử lý))(?= |$)/u
+  const pending = /(?:^| )(?:chưa (?:được )?(?:giải quyết|xử lý|nhận)|vẫn (?:bị|chưa(?! (?:yêu cầu|đề nghị|muốn|cần|khiếu nại))|phải chờ|bắt chờ)|chưa xong)(?= |$)/u
+  return missing.test(phrase) || pending.test(phrase) ? 'Có thể còn vướng mắc' : null
+}
+
+function agentCue(phrase: string) {
+  const followUp = /(?:^| )sẽ (?:được )?(?:giao|gọi lại|liên hệ lại|phản hồi|gửi|hoàn tiền|xử lý)(?= |$)/gu
+  const deadline = /(?:^| )(?:trong|trước|lúc|sau) (?:vòng )?\d+ (?:phút|giờ|ngày|tiếng|hôm)|(?:^| )(?:hôm nay|ngày mai|sáng mai|chiều mai)(?: |$)/u
+  if (!deadline.test(phrase)) return null
+  for (const hit of phrase.matchAll(followUp)) {
+    const before = phrase.slice(Math.max(0, hit.index - 90), hit.index)
+    if (!/(?:^| )(?:không|chưa)(?: thể| dám| chắc| hứa| cam kết| đảm bảo| là){0,3}$/u.test(before))
+      return 'Kiểm tra thời hạn nhân viên đã nêu'
+  }
+  return null
+}
+
+function transcriptCue(speaker: string, text: string) {
+  // Keep commas in a spoken deadline ("sẽ gọi lại, trong 24 giờ").
+  for (const clause of text.split(/[.;:!?\n…]+| (?:nhưng|tuy nhiên|thế mà|vậy mà) /u)) {
+    const phrase = clause.replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+    const hit = speaker === 'agent' ? agentCue(phrase) : speaker === 'customer' ? customerCue(phrase) : null
+    if (hit) return hit
+  }
   return null
 }
 export function collectCues(
@@ -135,10 +164,7 @@ export function collectCues(
   const result: Cue[] = []
   for (const u of turns) {
     if (!Number.isFinite(u.start) || !Number.isFinite(u.end) || u.end <= u.start || u.start < 0) continue
-    const phrase = u.text
-      .toLocaleLowerCase('vi')
-      .normalize('NFC')
-      .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    const phrase = u.text.toLocaleLowerCase('vi').normalize('NFC')
     // Unknown roles may expose a phrase to check, never a speaker-specific finding.
     const hit = includeUnassigned && u.speaker === 'unknown'
       ? (transcriptCue('customer', phrase) || transcriptCue('agent', phrase))
