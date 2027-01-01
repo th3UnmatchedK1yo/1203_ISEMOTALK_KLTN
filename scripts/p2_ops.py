@@ -11,9 +11,9 @@ OLD = "acf06463da37d607fd374ff9eae29b8d6e7861a63e22f24c5c059b56b5a133bc"
 CPU_ARGS = [b"-I", b"-B", b"-u", b"scripts/p3_batch.py", b"full", b"04551cc5ae96433a8fb16be7aea201b5f82e839e"]
 
 
-def stop_cpu():
+def stop_cpu(proc=Path("/proc")):
     matches = []
-    for p in Path("/proc").glob("[0-9]*"):
+    for p in proc.glob("[0-9]*"):
         try:
             if p.stat().st_uid != os.getuid():
                 continue

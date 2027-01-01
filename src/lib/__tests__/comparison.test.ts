@@ -58,6 +58,8 @@ it('counts an extra cue separately from extra time and never invents a role', ()
     unassigned_text: 1,
     text: 1,
     emotion: 1,
+    D_accepted: 1,
+    D_risk_review: 0,
     extra_seconds: 0,
   })
   expect(trialExposure({ ...trial, arm: 'B' })).toBeNull()
