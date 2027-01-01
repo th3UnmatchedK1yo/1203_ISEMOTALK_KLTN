@@ -1,3 +1,4 @@
+import { nearby, worsening } from '../../shared/changePolicy'
 import { scoreParts } from '../../shared/workflow'
 // Domain model + pure logic shared by pipeline, review and analytics.
 // Nothing in this file touches the database or the network.
@@ -123,7 +124,6 @@ export interface Moment {
 }
 
 export const isNegative = (e: Emotion | null | undefined): boolean => e === 'sad' || e === 'angry'
-const severity = (e: Emotion): number => (e === 'angry' ? 2 : e === 'sad' ? 1 : 0)
 
 export function computeAgreement(
   acoustic: Prediction | null,
@@ -221,12 +221,12 @@ export function detectMoments(utterances: Utterance[]): Moment[] {
   for (let i = 1; i < arc.length; i++) {
     const prev = arc[i - 1]
     const cur = arc[i]
-    if (!usablePrediction(prev) || !usablePrediction(cur) || !validInterval(prev) || !validInterval(cur)) continue
+    if (!usablePrediction(prev) || !usablePrediction(cur) || !nearby(prev, cur)) continue
     const p = prev.fused!
     const c = cur.fused!
     if (c.emotion === p.emotion) continue
 
-    if (isNegative(c.emotion) && severity(c.emotion) > severity(p.emotion) && c.confidence >= CONF_STRONG) {
+    if (worsening(p.emotion, c.emotion, c.confidence)) {
       moments.push({
         id: `escalation:${cur.id}`,
         type: 'escalation',

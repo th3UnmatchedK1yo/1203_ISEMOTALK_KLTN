@@ -1,3 +1,4 @@
+import { nearby, worsening } from './changePolicy'
 import { collectCues } from './workflow'
 
 export type Role = 'customer' | 'agent' | 'unknown'
@@ -29,8 +30,6 @@ export type Decision = {
 }
 export type Rating = 'useful' | 'wrong' | 'late'
 export const ratings: Record<Rating, string> = { useful: 'Hữu ích', wrong: 'Không phù hợp', late: 'Quá muộn' }
-const severity = (e: string | null) => (e === 'angry' ? 2 : e === 'sad' ? 1 : 0)
-
 // A causal policy. Abstentions can place a private review marker, never a claim about a customer.
 export function advise(t: LiveTurn, lastCustomer?: LiveTurn): Decision | null {
   const cue = collectCues([t], [], true)[0]
@@ -48,10 +47,9 @@ export function advise(t: LiveTurn, lastCustomer?: LiveTurn): Decision | null {
     t.speaker === 'customer' &&
     t.decision === 'AUTO_ACCEPT' &&
     lastCustomer?.decision === 'AUTO_ACCEPT' &&
-    t.start >= lastCustomer.start &&
-    t.start - lastCustomer.end <= 30 &&
-    severity(t.emotion) > severity(lastCustomer.emotion) &&
-    (t.confidence ?? 0) >= 0.6
+    lastCustomer.speaker === 'customer' &&
+    nearby(lastCustomer, t) &&
+    worsening(lastCustomer.emotion, t.emotion, t.confidence)
   )
     return {
       ...base,

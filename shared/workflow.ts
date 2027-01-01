@@ -112,12 +112,17 @@ function transcriptCue(speaker: string, phrase: string) {
     return null
   }
   if (speaker !== 'customer') return null
+  // Remove only the denied request. Preserve a later complaint and unresolved non-receipt.
+  phrase = phrase.replace(
+    /(?:^| )(?:không|chưa|chẳng) (?:hề |có |còn )?(?:(?:muốn|cần|yêu cầu|đề nghị|đòi) )?(?:được )?(?:khiếu nại|gặp (?:quản lý|cấp trên)|hoàn tiền)(?= |$)/gu,
+    (span) => /(?:chưa|không) (?:được |có )?hoàn tiền$/u.test(span) ? span : ' ',
+  )
   if (/gặp (quản lý|trưởng|cấp trên)|chuyển (máy )?(cho |gặp )?(quản lý|cấp trên)/u.test(phrase))
     return 'Đề nghị gặp quản lý'
   if (/gọi (?:đến )?(?:lần thứ|(?:nhiều|mấy|hai|ba|bốn|năm|sáu|bảy|tám|chín|mười|[2-9]|[1-9]\d+) lần)(?: |$)/u.test(phrase)
       && !/(?:không|chưa) (?:hề )?gọi /u.test(phrase))
     return 'Khách nhắc đến việc gọi nhiều lần'
-  if (/khiếu nại|hoàn tiền|trừ tiền hai lần/u.test(phrase)) return 'Khiếu nại hoặc yêu cầu kiểm tra'
+  if (/(?:^| )(?:khiếu nại|hoàn tiền|trừ tiền hai lần)(?: |$)/u.test(phrase)) return 'Khiếu nại hoặc yêu cầu kiểm tra'
   if (/chưa (được )?(giải quyết|xử lý|nhận)|vẫn (bị|chưa|bắt chờ|phải chờ)|chưa xong/u.test(phrase))
     return 'Có thể còn vướng mắc'
   return null
