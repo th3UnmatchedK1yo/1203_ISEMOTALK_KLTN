@@ -327,6 +327,23 @@ def report(rows):
             )
 
 
+def stereo_sensitivity(sample, source):
+    """The GPU pass always sets agent_channel=0 for slicing. Evaluate both hypotheses
+    on the same turn predictions. No reference roles, emotion labels or transcripts saved.
+    """
+    if not source["channelSplit"]:
+        return {}
+    result = sample["result"]
+    require(result["speakerSource"] == "channel")
+    labels = sample["clusters"]
+    require(len(labels) == len(result["utterances"]) and all(c in (0, 1) for c in labels))
+
+    def hypothesis(customer):
+        return dict(sample, roles=["customer" if c == customer else "agent" for c in labels])
+
+    return {"leftCustomer": hypothesis(0), "rightCustomer": hypothesis(1)}
+
+
 def gpu_stage(mode, build):
     out = Path(tempfile.mkdtemp(prefix="p2-" + mode + "-", dir=HOME))
     print("[OUT]", out.name, file=log)
@@ -351,8 +368,24 @@ def gpu_stage(mode, build):
         list(uploads(seen))
         rows = []
         for sample, source in datahive(seen, True):
-            row = analyze([sample])[0]
+            hypotheses = stereo_sensitivity(sample, source)
+            row, *branches = analyze([sample, *hypotheses.values()])
             row["excerpt"] = source
+            row["hypotheses"] = {k: r["candidate"] for k, r in zip(hypotheses, branches, strict=True)}
+            for name, metrics in row["hypotheses"].items():
+                print(
+                    "[HYPOTHESIS]",
+                    len(rows) + 1,
+                    name,
+                    "customer turns",
+                    metrics["customer"]["turns"],
+                    "C/D/accepted/risk",
+                    metrics["C"],
+                    metrics["D"],
+                    metrics["D_accepted"],
+                    metrics["D_risk_review"],
+                    file=log,
+                )
             rows.append(row)
             (out / "partial.json").write_text(json.dumps(rows))
             print("[CLIP]", len(rows), source["channelSplit"], row["all"], row["candidate"], file=log)
