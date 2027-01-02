@@ -22,6 +22,9 @@ def build_diarizer(s: Settings) -> DiarizerAdapter:
         return MockDiarizer()
     if s.diarization == "none":
         return NoDiarizer()
+    if s.diarization == "spectral_vi":
+        from .diarization import SpectralDiarizer
+        return SpectralDiarizer()
     if s.diarization == "pyannote":
         return PyannoteDiarizer(s.hf_token)
     raise ValueError(f"ISEMO_DIARIZATION khong hop le: {s.diarization!r}")

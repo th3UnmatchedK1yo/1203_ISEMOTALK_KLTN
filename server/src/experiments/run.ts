@@ -319,7 +319,8 @@ export async function main() {
     inventory(opts)
     return
   }
-  const key = fs.readFileSync(path.join(process.env.HOME!, '.config/isemotalk/inference.key'), 'utf8').trim()
+  check(process.env.ISEMO_BATCH_PORT === '18802', 'Use an isolated batch worker on 18802')
+  const key = process.env.ISEMO_BATCH_KEY?.trim()
   check(key, 'Missing worker credential')
-  await run(opts, new HttpInferenceClient('http://127.0.0.1:18801', key))
+  await run(opts, new HttpInferenceClient('http://127.0.0.1:18802', key))
 }
