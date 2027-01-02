@@ -3,7 +3,7 @@ import type { Role, LiveTurn } from '../../shared/assist'
 export type LiveMode = 'replay' | 'mic' | 'host' | 'join'
 export type Side = 'unknown' | 'left' | 'right'
 type Clip = { speaker: Role; pcm: Int16Array; start: number; audibleEnd: number }
-export type Sample = LiveTurn & { delay: number; mode: 'mock' | 'real' }
+export type Sample = LiveTurn & { delay: number; speechEndMs: number; cut: boolean; mode: 'mock' | 'real' }
 type Update = {
   status?: string
   code?: string
@@ -103,14 +103,20 @@ export class LiveSession {
         })
         if (this.ended) return
         const delay = Math.max(0, Math.round((this.ctx!.currentTime - clip.audibleEnd) * 1000))
+        const receivedAt = performance.now()
+        const audioTime = this.ctx!.currentTime
         const startOffset = clip.start - this.shift
         this.update({
-          turns: result.turns.map((t) => ({
+          turns: result.turns.map((t, i) => ({
             ...t,
             id: 't' + ++this.seq,
             speaker: clip.speaker,
             start: Math.max(0, t.start + startOffset),
             end: Math.max(0, t.end + startOffset),
+            // The last turn uses the worklet's end of voiced audio. Earlier turns use worker bounds.
+            speechEndMs: receivedAt - 1000 * (audioTime - (i === result.turns.length - 1
+              ? clip.audibleEnd : Math.min(clip.audibleEnd, clip.start + t.end))),
+            cut: i === result.turns.length - 1 && clip.pcm.length === 96000,
             delay,
             mode: result.mode,
           })),
