@@ -1,3 +1,4 @@
+import {decisionPolicy,POLICY} from '../../shared/decisionPolicy'
 import { useEffect, useRef, useState } from 'react'
 import {
   Headphones,
@@ -134,14 +135,14 @@ export default function LivePage() {
   const ideas = suggest(state.turns),
     active = ideas.filter((t) => t.action !== 'review').reverse()
   const review = state.turns
-    .filter((t) => t.decision === 'ABSTAIN')
+    .filter((t) => t.decision === 'ABSTAIN' && decisionPolicy(t).action!=='quiet')
     .sort((a, b) => Number(b.conflict) - Number(a.conflict) || a.start - b.start)
-  const auto = state.turns.length - review.length
+  const auto = state.turns.filter(t=>t.decision==='AUTO_ACCEPT').length
   const mock = state.turns.some((t) => t.mode === 'mock')
   function exportLog() {
     const payload = {
       schema: 'isemotalk.assist.v1',
-      policy: 'rules-v1',
+      policy: POLICY,
       mode,
       sessionId: state.sessionId,
       roleSource: state.roleSource,
@@ -159,6 +160,9 @@ export default function LivePage() {
         speaker: t.speaker,
         decision: t.decision,
         conflict: t.conflict,
+        policyAction: decisionPolicy(t).action,
+        conformalSet:t.conformalSet,
+        jsdCrossModal:t.jsdCrossModal,
         predicted: t.emotion,
         confidence: t.confidence,
         human: gold[t.id] || null,
@@ -393,7 +397,7 @@ export default function LivePage() {
                 <article key={t.id}>
                   <small>
                     {clock(t.start)} · {human[t.speaker]}{' '}
-                    <span>{t.decision === 'ABSTAIN' ? 'Chờ QA' : labels[t.emotion as Answer]}</span>
+                    <span>{t.decision === 'ABSTAIN' ? decisionPolicy(t).action==='quiet'?'Chưa kết luận': 'Chờ QA' : labels[t.emotion as Answer]}</span>
                   </small>
                   {t.text}
                 </article>
@@ -449,7 +453,7 @@ export default function LivePage() {
             <div className="lv-qa" key={t.id}>
               <div>
                 <small>
-                  {clock(t.start)} · {human[t.speaker]} · {t.conflict ? 'Bất đồng' : 'Chờ QA'}
+                  {clock(t.start)} · {human[t.speaker]} · {t.conflict ? 'Bất đồng' : decisionPolicy(t).action==='risk_review'?'Xác minh rủi ro':'Chờ QA'}
                 </small>
                 {t.text}
               </div>

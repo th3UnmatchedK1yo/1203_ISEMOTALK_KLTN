@@ -1,3 +1,4 @@
+import { decisionPolicy } from '../../shared/decisionPolicy'
 import Database from 'better-sqlite3'
 import { refreshDerived } from './repo'
 import fs from 'node:fs'
@@ -167,6 +168,13 @@ function migrate(db: DB): void {
 export function openDb(file: string): DB {
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true })
   const db = new Database(file)
+  db.function('p2_quiet', { deterministic: true }, (raw: unknown, alert: unknown, jsd: unknown) => {
+    let set: unknown
+    try { set=JSON.parse(String(raw)) } catch { return 0 }
+    if (!Array.isArray(set)) return 0
+    return Number(decisionPolicy({decision:'ABSTAIN',conformalSet:set,conflictAlert:alert===1,
+      jsdCrossModal:typeof jsd==='number'?jsd:null}).action==='quiet')
+  })
   db.pragma('journal_mode = WAL')
   db.pragma('foreign_keys = ON')
   try {

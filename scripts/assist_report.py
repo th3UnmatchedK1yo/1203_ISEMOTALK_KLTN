@@ -26,7 +26,7 @@ def quantile(times, q):
 
 
 def validate(row, seen):
-    check(row["schema"] == "isemotalk.assist.v1" and row["policy"] == "rules-v1")
+    check(row["schema"] == "isemotalk.assist.v1" and row["policy"] in ("rules-v1","p2-v1"))
     key = row["sessionId"]
     check(str(UUID(key)) == key and key not in seen)
     seen.add(key)
@@ -58,7 +58,7 @@ def validate(row, seen):
         used.add(a["id"])
         check(a["action"] in (*TYPES, "review") and a["feedback"] in (*RATINGS, None))
         if a["action"] == "review":
-            check(a["feedback"] is None and turns[a["id"]]["conflict"])
+            check(a["feedback"] is None and (turns[a["id"]]["conflict"] or (row["policy"]=="p2-v1" and turns[a["id"]].get("policyAction")=="risk_review")))
 
 
 def rates(actions):
@@ -77,7 +77,7 @@ def report(rows):
         name = "/".join([source, row["mode"], row["roleSource"]])
         cohorts[name].append(row)
         for t in row["turns"]:
-            if t["decision"] == "ABSTAIN" and t["human"] in (None, "unclear"):
+            if t["decision"] == "ABSTAIN" and t["human"] in (None, "unclear") and not (row["policy"]=="p2-v1" and t.get("policyAction")=="quiet"):
                 queue.append(dict(cohort=name, sessionId=row["sessionId"], turn=t["id"],
                                   at=t["at"], end=t["end"], conflict=t["conflict"],
                                   secondOpinion=t["human"] == "unclear"))

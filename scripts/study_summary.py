@@ -42,6 +42,9 @@ def validate_exposure(row):
         check(x is None, "Unexpected assistance in A/B")
         return
     check(isinstance(x, dict), "Missing cue counts")
+    if "D_accepted" in x or "D_risk_review" in x:
+        check(all(type(x.get(k)) is int and x[k]>=0 for k in ("D_accepted","D_risk_review"))
+              and x["D_accepted"]+x["D_risk_review"]==x["emotion"], "Invalid policy breakdown")
     keys = ("turns", "unknown", "customers", "text", "unassigned_text", "emotion")
     check(all(type(x[k]) is int and x[k] >= 0 for k in keys), "Invalid cue count")
     check(
@@ -90,6 +93,8 @@ def diagnostics(groups, scored_groups, pairs):
             added_delta=round(statistics.mean(subset), 4) if subset else None,
         )
     return dict(
+        D_accepted=sum(x["D_accepted"] for x in counts) if all("D_accepted" in x for x in counts) else None,
+        D_risk_review=sum(x["D_risk_review"] for x in counts) if all("D_risk_review" in x for x in counts) else None,
         added=sum(x["emotion"] > 0 for x in counts),
         extended=sum(x["extra_seconds"] > 0 for x in counts),
         unchanged=sum(x["text"] > 0 and not x["emotion"] for x in counts),
@@ -116,6 +121,8 @@ def case_rows(groups, observations, cohort):
                 unknown_turns=x["unknown"],
                 text=x["text"],
                 emotion=x["emotion"],
+                D_accepted=x.get("D_accepted"),
+                D_risk_review=x.get("D_risk_review"),
                 extra_seconds=x["extra_seconds"],
                 c_no_mark=group["C"][0]["noEvidence"],
                 d_no_mark=group["D"][0]["noEvidence"],

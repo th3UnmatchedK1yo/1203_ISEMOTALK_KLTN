@@ -59,3 +59,20 @@ it('separates cluster orientation ceiling from actual role agreement', () => {
     bestPermutationMatches: 0,
   })
 })
+
+it('does not count conflicting neutral/happy as quiet in either stereo hypothesis', () => {
+  const mixed: Sample = {
+    cohort: 'datahive',
+    clustered: 2,
+    turns: [turn, { ...turn, id: 'v', start: 4, end: 6, jsdCrossModal: 0.3 }],
+    roles: ['agent', 'customer'],
+  }
+  expect(summarizeCall(mixed)).toMatchObject({
+    all: { nh: 2, quiet: 1, riskReview: 1 },
+    baseline: { unknown: 2, D: 0 },
+    candidate: { D_risk_review: 1, callD: null },
+  })
+  expect(summarizeCall({ ...mixed, roles: ['customer', 'agent'] })).toMatchObject({
+    candidate: { D_risk_review: 0, callD: null },
+  })
+})

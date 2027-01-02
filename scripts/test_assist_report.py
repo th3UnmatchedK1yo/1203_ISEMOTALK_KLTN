@@ -37,6 +37,13 @@ class TestReport(unittest.TestCase):
         self.assertEqual(r["p95Ms"], 900)
         self.assertNotIn(a["sessionId"], str(data))
 
+    def test_quiet_is_not_a_review_or_acceptance(self):
+        row=fixture(policy="p2-v1")
+        row["turns"][0]["policyAction"]="quiet"
+        row["turns"][1].update(policyAction="risk_review", conflict=False)
+        _,queue=report([row])
+        self.assertEqual([x["turn"] for x in queue],["t2"])
+
     def test_reject_duplicate_or_invalid_session(self):
         a = fixture()
         for cases in ([a, a], [fixture(p50=901)], [fixture(mode="join")], [fixture(actions=[a["actions"][0]]*2)]):

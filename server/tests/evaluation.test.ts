@@ -32,6 +32,9 @@ it('aligns only non-ambiguous roles, never copies script words and never overrid
   expect(ts[1].speaker).toBe('unknown')
   expect(ts[1].text).toBe(human)
   ts[1].decision = 'ABSTAIN'
+  expect(obs().assisted.D).toBe(true) // negative set now contributes a review cue
+  expect(ts[1].decision).toBe('ABSTAIN')
+  ts[1].conformalSet=['neutral','happy']
   expect(obs().assisted.D).toBe(false)
   ref.push({ ...ref[1], speaker: 'agent' })
   expect(obs().matched).toBe(1)

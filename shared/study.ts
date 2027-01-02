@@ -54,6 +54,8 @@ export function trialExposure(trial: Trial) {
     customers: trial.turns.filter((t) => t.speaker === 'customer').length,
     text: text.length,
     unassigned_text: text.filter((c) => unknown.has(c.id)).length,
+    D_accepted: trial.cues.filter(c=>c.source==='emotion'&&c.kind!=='D_risk_review').length,
+    D_risk_review: trial.cues.filter(c=>c.kind==='D_risk_review').length,
     emotion: trial.cues.filter((c) => c.source === 'emotion').length,
     extra_seconds: hundredth(Math.max(0, length(plans.D) - length(plans.C))),
   }

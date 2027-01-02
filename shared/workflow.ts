@@ -101,7 +101,7 @@ export function validateSheet(
     return 'Chọn tiêu chí chưa đạt và dẫn chứng trước khi kết luận lỗi.'
   return null
 }
-export type Cue = { id: string; start: number; end: number; reason: string; source: 'text' | 'emotion' | 'flag' }
+export type Cue = { kind?: 'D_accepted' | 'D_risk_review'; id: string; start: number; end: number; reason: string; source: 'text' | 'emotion' | 'flag' }
 // Negation applies to a particular mention, not to the whole utterance.
 // An unfulfilled outcome ("chưa được hoàn tiền") is still a reason to listen.
 function customerCue(phrase: string) {

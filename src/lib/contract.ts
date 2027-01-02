@@ -1,3 +1,4 @@
+import { decisionPolicy } from '../../shared/decisionPolicy'
 import { blankSheet, cleanSheet, type Sheet } from '../../shared/workflow'
 import { normalizeFollowUp, type FollowUp } from '../../shared/qaCompletion'
 import type {
@@ -159,8 +160,8 @@ export function isUnreviewedEdited(u: Pick<UtteranceDto, 'textEdited' | 'fused' 
   return u.textEdited && u.fused !== null && u.review.decision === null
 }
 
-export function isPendingResolution(u: Pick<UtteranceDto, 'decision' | 'textEdited' | 'fused' | 'review'>): boolean {
-  return isUnresolvedAbstain(u) || isUnreviewedEdited(u)
+export function isPendingResolution(u: Pick<UtteranceDto, 'decision' | 'textEdited' | 'fused' | 'review'> & Partial<Pick<UtteranceDto,'jsdCrossModal'|'conflictAlert'|'conformalSet'>>): boolean {
+  return (isUnresolvedAbstain(u) && decisionPolicy(u).action!=='quiet') || isUnreviewedEdited(u)
 }
 
 export function getPendingResolutionIds(

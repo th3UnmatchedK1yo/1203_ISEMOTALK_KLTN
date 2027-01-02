@@ -1,3 +1,4 @@
+import { policyCues, POLICY } from '../../shared/decisionPolicy'
 import { createHash } from 'node:crypto'
 import { protocol, legacyProtocol, type Arm, type Trial } from '../../shared/study'
 import { collectCues } from '../../shared/workflow'
@@ -28,7 +29,7 @@ export function studyPacket<T extends boolean>(c: CallDetail, arm: Arm, current:
     arm === 'A' ? [] : raw.map(({ id, start, end, text, speaker }) => ({ id, start, end, text, speaker }))
   const cues =
     arm === 'D'
-      ? collectCues(raw, detectMoments(raw), current)
+      ? current ? policyCues(raw) : collectCues(raw, detectMoments(raw), false)
       : arm === 'C'
         ? collectCues(raw, [], current)
         : []
@@ -36,10 +37,11 @@ export function studyPacket<T extends boolean>(c: CallDetail, arm: Arm, current:
     .update(
       JSON.stringify([
         version,
+        ...(current?[POLICY]:[]),
         c.id,
         c.duration,
         c.provenance,
-        raw.map((u) => [u.id, u.start, u.end, u.speaker, u.text, u.decision, u.fused]),
+        raw.map((u) => [u.id, u.start, u.end, u.speaker, u.text, u.decision, u.fused,...(current?[u.conformalSet,u.jsdCrossModal,u.conflictAlert]:[])]),
       ]),
     )
     .digest('hex')
