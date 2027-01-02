@@ -1,3 +1,4 @@
+import { watchPaint, liveSummary } from '@/lib/livePaint'
 import {decisionPolicy,POLICY} from '../../shared/decisionPolicy'
 import { useEffect, useRef, useState } from 'react'
 import {
@@ -82,6 +83,8 @@ export default function LivePage() {
   const [copied, copy] = useState(false)
   const [rates, rate] = useState<Record<string, Rating>>({}),
     [gold, label] = useState<Record<string, Answer>>({})
+  const paints = useRef(new Map<string, number>())
+  useEffect(() => watchPaint(paints.current), [])
   const session = useRef<LiveSession | null>(null)
   const list = useRef<HTMLDivElement>(null)
   const running = !!session.current && !state.stopped
@@ -108,6 +111,7 @@ export default function LivePage() {
       return
     }
     consent(false)
+    paints.current.clear()
     rate({})
     label({})
     copy(false)
@@ -140,7 +144,15 @@ export default function LivePage() {
   const auto = state.turns.filter(t=>t.decision==='AUTO_ACCEPT').length
   const mock = state.turns.some((t) => t.mode === 'mock')
   function exportLog() {
+    const cards = active.map(d => {
+      const t = state.turns.find(x => x.id === d.id)!
+      const paint = paints.current.get('assist-' + state.sessionId + '-' + d.id)
+      return { id: d.id, cut: t.cut, feedback: rates[d.id] ?? null,
+        paintMs: paint !== undefined && paint >= t.speechEndMs ? Math.round(paint - t.speechEndMs) : null }
+    })
     const payload = {
+      cards,
+      liveBenchmark: liveSummary(cards, state.delays.length, state.dropped, state.skips),
       schema: 'isemotalk.assist.v1',
       policy: POLICY,
       mode,
@@ -420,7 +432,7 @@ export default function LivePage() {
                   <small>
                     {clock(d.at)} · {d.why}
                   </small>
-                  <b>{actions[d.action][0]}</b>
+                  <b {...{ elementtiming: 'assist-' + state.sessionId + '-' + d.id }}>{actions[d.action][0]}</b>
                   {actions[d.action][1]}
                   <div>
                     {(Object.keys(ratings) as Rating[]).map((k) => (
